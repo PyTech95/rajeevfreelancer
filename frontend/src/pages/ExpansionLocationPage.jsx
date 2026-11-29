@@ -3,8 +3,9 @@ import Link from "@/components/CanonicalLink";
 import Seo from "@/components/Seo";
 import ContactForm from "@/components/ContactForm";
 import LocalFacts from "@/components/LocalFacts";
+import { ContentIntro, ContentSections, mergeFaqs } from "@/components/ContentBlock";
 import { CONTACT, SERVICES, waLink } from "@/data/site";
-import { LIVE_SERVICES, canonicalServicePath, primaryServiceSlug } from "@/seo/serviceAliases";
+import { canonicalServicePath, primaryServiceSlug } from "@/seo/serviceAliases";
 import { breadcrumbSchema, canonicalBase, faqSchema, getSiteConfig } from "@/lib/siteConfig";
 
 function serviceIcon(slug = "") {
@@ -32,11 +33,17 @@ export default function ExpansionLocationPage({ data, serviceSlug, locSlug }) {
   const timezone = location.timezone;
   const primary = primaryServiceSlug(service.slug || serviceSlug);
   const formService = SERVICES.find(item => item.slug === primary)?.name || service.name;
-  const faqs = Array.isArray(content.faqs) ? content.faqs : [];
+  const block = data.content_block || null;
+  const faqs = mergeFaqs(block, Array.isArray(content.faqs) ? content.faqs : []);
   const process = Array.isArray(content.process) ? content.process : [];
   const essentials = Array.isArray(content.why_choose) ? content.why_choose : [];
   const intro = Array.isArray(content.intro) ? content.intro : [content.intro].filter(Boolean);
-  const related = SERVICES.filter(item => item.slug !== primary).slice(0, 3);
+  // App, software and AI first (SERVICES order); each link is the primary URL of an existing sibling page.
+  const siblings = data.local_facts?.sibling_services || [];
+  const related = SERVICES.filter(item => item.slug !== primary).slice(0, 3).map(item => {
+    const sibling = siblings.find(row => primaryServiceSlug(row.slug) === item.slug);
+    return { slug: item.slug, label: item.navLabel || item.short, to: sibling ? sibling.path : canonicalServicePath(`/${item.slug}/${locSlug}`) };
+  });
   const jsonLd = [
     breadcrumbSchema([{ name: "Home", path: "/" }, { name: "Service areas", path: "/service-areas" }, { name: `${location.city}, ${location.country}`, path }]),
     { "@context": "https://schema.org", "@type": "Service", "@id": `${canonical}#service`, url: canonical, name: content.h1, serviceType: service.name, description: content.meta_description,
@@ -69,6 +76,9 @@ export default function ExpansionLocationPage({ data, serviceSlug, locSlug }) {
       </div>
     </section>
 
+    {/* Admin-written introduction for this exact page */}
+    {block?.custom_intro_md ? <div className="pt-14"><ContentIntro block={block} /></div> : null}
+
     <section className="mx-auto max-w-[1400px] px-5 md:px-10 py-16 md:py-24">
       <div className="grid gap-8 border-b border-line pb-12 lg:grid-cols-[.7fr_1.3fr]"><div><p className="overline text-brand">/ The project scope</p><h2 className="mt-4 font-heading text-3xl font-extrabold leading-tight tracking-tighter sm:text-4xl">Designed around the work you need done.</h2></div><p className="text-lg leading-relaxed text-ink/70">{content.service_details}</p></div>
       <div className="mt-10 grid gap-4 md:grid-cols-2">{essentials.map((item, index) => { const FeatureIcon = [Layers, ShieldCheck, Clock, Code][index % 4]; return <article key={item.title} className="rounded-2xl border border-line bg-white p-6 sm:p-7"><FeatureIcon className="h-5 w-5 text-brand" /><h3 className="mt-4 font-heading text-xl font-bold tracking-tight">{item.title}</h3><p className="mt-3 text-sm leading-relaxed text-ink/65">{item.text}</p></article>; })}</div>
@@ -80,9 +90,12 @@ export default function ExpansionLocationPage({ data, serviceSlug, locSlug }) {
 
     <LocalFacts facts={data.local_facts} serviceName={service.short || service.name} />
 
+    {/* Admin-written sections, above the FAQ */}
+    <ContentSections block={block} />
+
     {faqs.length > 0 && <section className="mx-auto max-w-[900px] px-5 md:px-10 pb-16 md:pb-24"><p className="overline text-brand">/ Before you begin</p><h2 className="mt-4 font-heading text-3xl font-extrabold tracking-tighter sm:text-4xl">Your questions, answered.</h2><div className="mt-8 divide-y divide-line overflow-hidden rounded-2xl border border-line bg-white" data-testid="expansion-faqs">{faqs.map((faq, index) => <details key={faq.q || index} className="group p-5 sm:p-6"><summary className="flex cursor-pointer list-none items-start justify-between gap-4 font-semibold leading-relaxed">{faq.q}<span className="text-brand transition-transform group-open:rotate-45" aria-hidden="true">+</span></summary><p className="mt-4 text-sm leading-relaxed text-ink/65">{faq.a}</p></details>)}</div></section>}
 
     <section id="project-brief" className="scroll-mt-8 bg-ink text-white"><div className="mx-auto grid max-w-[1400px] gap-10 px-5 md:px-10 py-16 md:py-24 lg:grid-cols-2"><div><p className="overline text-white/45">/ Let's talk through it</p><h2 className="mt-5 font-heading text-3xl font-extrabold leading-tight tracking-tighter sm:text-4xl">Tell us what your {location.city} business needs.</h2><p className="mt-5 max-w-lg leading-relaxed text-white/65">Share your current website or workflow, priorities and preferred launch date. We can discuss scope, dependencies and a realistic next step.</p><div className="mt-7 space-y-3 text-sm"><p><a href={`mailto:${CONTACT.email}`} className="text-white/85 underline underline-offset-4">{CONTACT.email}</a></p><p><a href={`tel:${CONTACT.phone}`} className="text-white/85">{CONTACT.phone}</a></p></div></div><div className="rounded-2xl border border-white/10 bg-white p-5 text-ink sm:p-7"><ContactForm defaultService={formService} location={`${location.city}, ${location.country}`} countrySlug={location.country_slug} compact /></div></div></section>
-    <section className="mx-auto max-w-[1400px] px-5 md:px-10 py-14"><div className="flex flex-wrap items-center justify-between gap-4"><h2 className="font-heading text-xl font-bold">Explore related services</h2><Link to="/service-areas" className="text-sm font-semibold text-brand">Browse service areas <ArrowRight className="ml-1 inline h-4 w-4" /></Link></div><div className="mt-5 grid gap-3 md:grid-cols-3">{related.map(item => <Link key={item.slug} to={`/${LIVE_SERVICES.find(alias => alias.primarySlug === item.slug)?.slug || item.slug}/${locSlug}`} className="flex items-center justify-between gap-3 rounded-xl border border-line p-5 text-sm font-semibold hover:border-brand hover:text-brand">{item.short}<ArrowUpRight className="h-4 w-4 shrink-0" /></Link>)}</div></section>
+    <section className="mx-auto max-w-[1400px] px-5 md:px-10 py-14"><div className="flex flex-wrap items-center justify-between gap-4"><h2 className="font-heading text-xl font-bold">Explore related services</h2><Link to="/service-areas" className="text-sm font-semibold text-brand">Browse service areas <ArrowRight className="ml-1 inline h-4 w-4" /></Link></div><div className="mt-5 grid gap-3 md:grid-cols-3">{related.map(item => <Link key={item.slug} to={item.to} className="flex items-center justify-between gap-3 rounded-xl border border-line p-5 text-sm font-semibold hover:border-brand hover:text-brand">{item.label}<ArrowUpRight className="h-4 w-4 shrink-0" /></Link>)}</div></section>
   </div>;
 }

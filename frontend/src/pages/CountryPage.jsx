@@ -31,12 +31,14 @@ export default function CountryPage() {
     const bundled = CATALOG.countries.find((c) => c.slug === countrySlug);
     setCountry(bundled);
     setError(!bundled);
-    setMorePlaces(bootstrappedPlaces(countrySlug));
+    // Opened directly: the list of additional places is already in the HTML.
+    const delivered = bootstrappedPlaces(countrySlug);
+    setMorePlaces(delivered);
+    if (delivered || !bundled) return undefined;
+    // After client-side navigation: this country's list only (not every country's).
     let active = true;
-    api.get("/locations").then(({ data }) => {
-      if (!active) return;
-      const c = data.countries.find((x) => x.slug === countrySlug);
-      if (c) { setCountry(c); setError(false); if (Array.isArray(c.more_places)) setMorePlaces(c.more_places); }
+    api.get(`/locations/${countrySlug}`).then(({ data }) => {
+      if (active && Array.isArray(data?.more_places)) setMorePlaces(data.more_places);
     }).catch(() => {});
     return () => { active = false; };
   }, [countrySlug]);

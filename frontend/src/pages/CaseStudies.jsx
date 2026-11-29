@@ -1,5 +1,5 @@
 import Link from "@/components/CanonicalLink";
-import { bootstrapData } from "@/seo/bootstrap";
+import { bootstrapData, liveBootstrapData } from "@/seo/bootstrap";
 import { useState, useEffect } from "react";
 
 import { ArrowUpRight, TrendingUp, Search } from "lucide-react";
@@ -17,7 +17,12 @@ export default function CaseStudies() {
   const [service, setService] = useState("");
   const [query, setQuery] = useState("");
   const [all, setAll] = useState(() => bootstrapData("cases")?.items || CASE_STUDIES);
-  useEffect(() => { fetchCaseStudies().then(setAll); }, []);
+  useEffect(() => {
+    // Opened directly: the published case studies arrived with the HTML.
+    const delivered = liveBootstrapData("cases");
+    if (Array.isArray(delivered?.items)) { setAll(delivered.items); return; }
+    fetchCaseStudies().then(setAll);
+  }, []);
   const industries = [...new Set(all.map(c => c.industry).filter(Boolean))].sort();
   const services = [...new Set(all.flatMap(c => c.services || []).filter(s => typeof s === "string"))].sort();
   const serviceName = projectLabel;

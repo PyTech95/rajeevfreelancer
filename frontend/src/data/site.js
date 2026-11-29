@@ -19,15 +19,36 @@ export function googleProfileUrl() {
   catch { return GOOGLE_PROFILE; }
 }
 
+// Menu order = business priority: app development, custom software and AI
+// automation first, then the rest. `navLabel` is the short anchor text used in
+// the header, footer and service lists (backend: SERVICE_NAV_LABELS).
+// Slugs are the source spellings; every link goes through CanonicalLink, which
+// resolves the primary URL of each page (seo/canonicalPath.js).
 export const SERVICES = [
-  { slug: "freelance-ai-consultant", name: "Freelance AI Consultant", short: "AI Consulting", tagline: "AI automation, bots, agents & workflow integrations", icon: "Bot" },
-  { slug: "freelance-digital-marketing-consultant", name: "Freelance Digital Marketing Consultant", short: "Digital Marketing", tagline: "Paid, organic & lifecycle growth engineered around revenue", icon: "TrendingUp" },
-  { slug: "freelance-seo-expert", name: "Freelance SEO Expert", short: "SEO Consulting", tagline: "Technical + content SEO that compounds into rankings", icon: "Search" },
-  { slug: "freelance-website-developer", name: "Freelance Website Developer", short: "Website Development", tagline: "WordPress & custom web apps built for speed and conversion", icon: "Code" },
-  { slug: "freelance-app-developer", name: "Freelance App Developer", short: "App Development", tagline: "iOS, Android & cross-platform mobile apps built to scale", icon: "Smartphone" },
-  { slug: "freelance-software-developer", name: "Freelance Software Developer", short: "Software Development", tagline: "Custom applications & production-grade software engineering", icon: "Terminal" },
-  { slug: "whatsapp-marketing-freelancer", name: "WhatsApp Marketing Freelancer", short: "WhatsApp Marketing", tagline: "Campaigns, auto-replies, chatbots & lead nurturing", icon: "MessageCircle" },
-  { slug: "sms-marketing-freelancer", name: "SMS Marketing Freelancer", short: "SMS Marketing", tagline: "Bulk SMS campaigns, OTP flows & automated journeys", icon: "Smartphone" },
+  { slug: "freelance-app-developer", name: "Freelance App Developer", short: "App Development", navLabel: "App Development", tagline: "iOS, Android & cross-platform mobile apps built to scale", icon: "Smartphone" },
+  { slug: "freelance-software-developer", name: "Freelance Software Developer", short: "Software Development", navLabel: "Custom Software & CRM", tagline: "Custom applications & production-grade software engineering", icon: "Terminal" },
+  { slug: "freelance-ai-consultant", name: "Freelance AI Consultant", short: "AI Consulting", navLabel: "AI Automation", tagline: "AI automation, bots, agents & workflow integrations", icon: "Bot" },
+  { slug: "freelance-website-developer", name: "Freelance Website Developer", short: "Website Development", navLabel: "Website Development", tagline: "WordPress & custom web apps built for speed and conversion", icon: "Code" },
+  { slug: "freelance-seo-expert", name: "Freelance SEO Expert", short: "SEO Consulting", navLabel: "SEO", tagline: "Technical + content SEO that compounds into rankings", icon: "Search" },
+  { slug: "freelance-digital-marketing-consultant", name: "Freelance Digital Marketing Consultant", short: "Digital Marketing", navLabel: "Digital Marketing", tagline: "Paid, organic & lifecycle growth engineered around revenue", icon: "TrendingUp" },
+  { slug: "whatsapp-marketing-freelancer", name: "WhatsApp Marketing Freelancer", short: "WhatsApp Marketing", navLabel: "WhatsApp Marketing", tagline: "Campaigns, auto-replies, chatbots & lead nurturing", icon: "MessageCircle" },
+  { slug: "sms-marketing-freelancer", name: "SMS Marketing Freelancer", short: "SMS Marketing", navLabel: "SMS Marketing", tagline: "Bulk SMS campaigns, OTP flows & automated journeys", icon: "Smartphone" },
+];
+
+// The three services the business leads with. Used wherever a short list is shown.
+export const PRIORITY_SERVICES = SERVICES.slice(0, 3);
+
+// Sitewide links into the priority market: the Delhi NCR hub and the app,
+// software and AI pages of its main cities (replaces the old "working areas"
+// list that linked every page to SEO pages for Singapore, Sydney, New York …).
+export const NCR_PRIORITY_LINKS = [
+  { label: "App development in Gurgaon", to: "/freelance-app-developer/gurgaon-india" },
+  { label: "Custom software in Gurgaon", to: "/freelance-software-developer/gurgaon-india" },
+  { label: "AI automation in Gurgaon", to: "/freelance-ai-consultant/gurgaon-india" },
+  { label: "App development in Delhi", to: "/freelance-app-developer/delhi-india" },
+  { label: "Custom software in Delhi", to: "/freelance-software-developer/delhi-india" },
+  { label: "App development in Noida", to: "/freelance-app-developer/noida-india" },
+  { label: "Custom software in Noida", to: "/freelance-software-developer/noida-india" },
 ];
 
 // Delhi NCR focus areas (loc_slug matches backend CITY_MAP: <city>-india). Used by the
@@ -109,7 +130,9 @@ export const STATS = [
   { value: 12, suffix: "+", label: "Years in production" },
   { value: 180, suffix: "+", label: "Projects delivered" },
   { value: 27, suffix: "", label: "Countries served" },
-  { value: 4.9, suffix: "/5", label: "Client rating", decimals: 1 },
+  // The value always comes from Admin → Site settings (see visibleStats); there
+  // is no built-in figure, so a number that was never checked cannot appear.
+  { value: null, suffix: "/5", label: "Google rating", decimals: 1, setting: "rating" },
 ];
 
 // Currency-aware budget presets (localized by visitor / page location)
@@ -138,7 +161,11 @@ export const ISO_CURRENCY = {
   AT: "EUR", FI: "EUR", GR: "EUR", LU: "EUR",
 };
 
+// Stat tiles. The rating tile reads the Google rating saved in Admin → Site
+// settings and is hidden unless that rating is marked as checked and is a number.
 export function visibleStats() {
   const biz = getSiteConfig().business;
-  return STATS.filter(s => s.label !== "Client rating" || biz.reviews_verified === true).map(s => s.label === "Client rating" ? { ...s, value: Number(biz.rating) || s.value } : s);
+  const rating = Number(biz.rating);
+  const showRating = biz.reviews_verified === true && Number.isFinite(rating) && rating > 0 && rating <= 5;
+  return STATS.filter(s => s.setting !== "rating" || showRating).map(s => s.setting === "rating" ? { ...s, value: rating } : s);
 }

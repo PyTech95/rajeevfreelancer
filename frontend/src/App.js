@@ -12,6 +12,7 @@ import Nav from "@/components/Nav";
 import Footer from "@/components/Footer";
 import FloatingActions from "@/components/FloatingActions";
 import JourneyTracking from "@/components/JourneyTracking";
+import HeadHandover from "@/components/HeadHandover";
 import ScrollProgress from "@/components/ScrollProgress";
 import ExitIntentOffer from "@/components/ExitIntentOffer";
 import Home from "@/pages/Home";
@@ -144,6 +145,7 @@ export default function App({ ssrPath } = {}) {
       </Helmet>
       <ScrollTop />
       <JourneyTracking />
+      <HeadHandover />
       <Routes>
         <Route path="/admin" element={<AdminRoute />} />
         <Route path="/free-quote" element={<Landing />} />

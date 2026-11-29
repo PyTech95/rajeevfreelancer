@@ -8,7 +8,7 @@ import { WorkCard, ProjectPreview } from "@/components/WorkCard";
 import { api } from "@/lib/api";
 import { waLink } from "@/data/site";
 import { breadcrumbSchema, canonicalBase } from "@/lib/siteConfig";
-import { bootstrapData } from "@/seo/bootstrap";
+import { bootstrapData, bootstrapIsLive } from "@/seo/bootstrap";
 import { portfolioProject, storyItems } from "@/lib/portfolio";
 
 const SECTIONS = [
@@ -25,6 +25,13 @@ export default function WorkDetail() {
   const [status, setStatus] = useState(initial ? "ready" : "loading");
   const [retry, setRetry] = useState(0);
   useEffect(() => {
+    // Opened directly: the server placed the current project in the page.
+    const delivered = retry === 0 && bootstrapIsLive() ? (bootstrapData("portfolioProject") || bootstrapData("portfolioDetail") || bootstrapData("workProject")) : null;
+    if (delivered && (delivered.project?.slug || delivered.slug) === slug) {
+      setView({ slug, payload: delivered.project ? delivered : { project: delivered, related: [] } });
+      setStatus("ready");
+      return undefined;
+    }
     let active = true;
     const controller = new AbortController();
     setStatus("loading");

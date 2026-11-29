@@ -1,4 +1,10 @@
-# Latest: release 2026-11-09 (favicon, indexing layer for the location pages, Google profile on the site)
+# Latest: release 2026-11-29 (one URL per page, 301 for the other spelling, page data in the HTML, page copy from the admin)
+
+Read `docs/ONE-URL-CRAWL-LINKS-RELEASE-20261129.md` first: what changed, the deploy steps (backend restart and
+frontend rebuild together, no database migration, no nginx change), the acceptance `curl` checks and the log report
+for Googlebot 404s. It includes the 9 Nov release below, which had not been deployed yet.
+
+# Release 2026-11-09 (favicon, indexing layer for the location pages, Google profile on the site)
 
 Read `docs/INDEXING-FAVICON-RELEASE-20261109.md` first. It lists the new files, the nginx changes (www → non-www,
 favicon/asset caching), the acceptance `curl` checks and the Search Console steps. Existing URLs, titles,
@@ -33,7 +39,7 @@ This package updates the existing Rajeev Freelancer application. Keep the curren
 ## Live acceptance
 
 - `/`, `/about`, `/pricing`, `/us`, `/uk`, `/de`, `/locations`, and a country page contain their own content and metadata in **View Page Source**.
-- Both `/freelancer-website-developer` and the uploaded `/freelance-website-developer` still work. Exact indexed-export and URL Inspection evidence takes precedence over the default live spelling. Canonical targets and internal links share this policy; noindex targets cannot silently become canonical destinations.
+- Since the 29 Nov 2026 release every service hub and every service/place page has one address: `/freelance-website-developer` answers 301 to `/freelancer-website-developer`, and the other spelling of a place page answers 301 to its primary URL. Exact indexed-export and URL Inspection evidence takes precedence over the default live spelling (those pages keep the `/freelance-…` address). Canonical targets, redirects, sitemaps and internal links share this one rule; an old locality address is only redirected to a published page.
 - Check an existing live city page and a stored page outside the bundled catalog. Its existing metadata must remain intact.
 - Check `/freelancer-website-developer/laxmi-nagar-india`. It is a new market page, rendered with remote-delivery context and kept out of the sitemap until reviewed.
 - `/sitemap.xml`, `/robots.txt`, `/llms.txt`, `/feed.xml` and `/api/sitemaps/content.xml` return their correct content types for GET and HEAD. `/api/sitemap.xml` redirects to the root sitemap.

@@ -136,7 +136,11 @@ def test_new_page_is_full_remote_html_noindex_no_write_and_no_xml(expansion_env)
     assert path not in env.client.get('/sitemap.xml').text
     assert env.db.location_pages.writes == 0
     assert env.client.get(path + '/extra').status_code == 404
-    assert env.client.get('/freelance-ai-consultant/' + env.loc['loc_slug']).status_code == 404
+    # One URL per place (Nov 2026): the other spelling of the service moves
+    # permanently to the live spelling instead of answering separately.
+    twin = env.client.get('/freelance-ai-consultant/' + env.loc['loc_slug'], follow_redirects=False)
+    assert twin.status_code == 301 and twin.headers['location'] == '/freelancer-ai-consultant/' + env.loc['loc_slug']
+    assert env.db.location_pages.writes == 0
 
 
 def test_original_mongo_record_always_wins_expansion_and_cross_alias_review(expansion_env):
@@ -146,12 +150,21 @@ def test_original_mongo_record_always_wins_expansion_and_cross_alias_review(expa
     original = {'key': f"{source['slug']}::{env.loc['loc_slug']}", 'canonical': path, 'service': source, 'location': env.loc,
                 'content': {'title': 'Exact stored legacy title', 'h1': 'Stored legacy heading', 'meta_description': 'Exact stored legacy description', 'intro': ['Original authored content.']}}
     env.db.location_pages.rows.append(copy.deepcopy(original))
-    parsed = ParsedPage(env.client.get(path).text)
+    # The saved record keeps its exact copy and stays indexable. Since Nov 2026
+    # it is served at the ONE primary URL of the pair (the live spelling); the
+    # spelling it was saved under redirects there instead of being a second page.
+    primary = canonical_service_path(path)
+    assert primary == path.replace('/freelance-', '/freelancer-', 1)
+    moved = env.client.get(path, follow_redirects=False)
+    assert moved.status_code == 301 and moved.headers['location'] == primary
+    parsed = ParsedPage(env.client.get(primary).text)
     assert parsed.titles == ['Exact stored legacy title']
     assert parsed.meta['description'] == ['Exact stored legacy description']
     assert parsed.meta['robots'][0].startswith('index, follow')
-    assert parsed.canonicals == ['https://rajeevfreelancer.com' + path]
-    assert path in env.client.get('/sitemap.xml').text
+    assert parsed.canonicals == ['https://rajeevfreelancer.com' + primary]
+    sitemap = env.client.get('/sitemap.xml').text
+    assert 'https://rajeevfreelancer.com' + primary + '<' in sitemap
+    assert 'https://rajeevfreelancer.com' + path + '<' not in sitemap
     endpoint = f"/api/admin/service-areas/page/{env.service['slug']}/{env.loc['loc_slug']}"
     assert env.client.get(endpoint, headers=env.admin).json()['pre_existing_record'] is True
     assert env.client.put(endpoint, headers=env.admin, json={'reviewed':False, 'content':original['content']}).status_code == 409

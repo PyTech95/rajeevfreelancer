@@ -1,7 +1,7 @@
 import Link from "@/components/CanonicalLink";
 
 import { ArrowUpRight, Linkedin, Github, Twitter, Youtube, Instagram, Facebook, MapPin, Star } from "lucide-react";
-import { SERVICES, FEATURED_CITIES, CONTACT, waLink, googleProfileUrl } from "@/data/site";
+import { SERVICES, NCR_PRIORITY_LINKS, CONTACT, waLink, googleProfileUrl } from "@/data/site";
 import { useSiteSettings } from "@/context/SettingsContext";
 
 const SOCIAL_ICONS = { linkedin: Linkedin, github: Github, twitter: Twitter, youtube: Youtube, instagram: Instagram, facebook: Facebook };
@@ -56,27 +56,21 @@ export default function Footer() {
               <ul className="space-y-2.5">
                 {SERVICES.map((s) => (
                   <li key={s.slug}>
-                    <Link to={`/${s.slug}`} className="text-white/70 hover:text-white transition-colors">{s.short}</Link>
+                    <Link to={`/${s.slug}`} className="text-white/70 hover:text-white transition-colors">{s.navLabel || s.short}</Link>
                   </li>
                 ))}
               </ul>
             </div>
             <div>
-              <p className="font-mono text-xs uppercase tracking-[0.22em] text-white/65 mb-4">Working areas</p>
-              <ul className="space-y-2.5">
-                {FEATURED_CITIES.slice(0, 6).map((c) => (
-                  <li key={c.loc_slug}>
-                    <Link to={`/freelance-seo-expert/${c.loc_slug}`} className="text-white/70 hover:text-white transition-colors">{c.city}</Link>
+              {/* Priority market on every page: the Delhi NCR hub and its app, software and AI pages. */}
+              <p className="font-mono text-xs uppercase tracking-[0.22em] text-white/65 mb-4">Delhi NCR</p>
+              <ul className="space-y-2.5" data-testid="footer-delhi-ncr">
+                <li><Link to="/delhi-ncr" data-testid="footer-delhi-ncr-hub" className="text-[#8fb3ff] hover:text-white transition-colors">Delhi NCR services →</Link></li>
+                {NCR_PRIORITY_LINKS.map((link) => (
+                  <li key={link.to}>
+                    <Link to={link.to} className="text-white/70 hover:text-white transition-colors">{link.label}</Link>
                   </li>
                 ))}
-                <li><Link to="/pricing" className="text-white/70 hover:text-white transition-colors">Pricing & Packages</Link></li>
-                <li><Link to="/free-quote" data-testid="footer-free-quote" className="text-white/70 hover:text-white transition-colors">Get a free quote</Link></li>
-                <li><Link to="/work" className="text-white/70 hover:text-white transition-colors">Our work</Link></li>
-                <li><Link to="/case-studies" className="text-white/70 hover:text-white transition-colors">Case studies</Link></li>
-                <li><Link to="/locations" className="text-[#8fb3ff] hover:text-white transition-colors">All locations →</Link></li>
-                <li><Link to="/us" className="text-white/70 hover:text-white transition-colors">USA clients</Link></li>
-                <li><Link to="/uk" className="text-white/70 hover:text-white transition-colors">UK clients</Link></li>
-                <li><Link to="/de" className="text-white/70 hover:text-white transition-colors">Deutschland</Link></li>
               </ul>
             </div>
             <div>
@@ -92,6 +86,17 @@ export default function Footer() {
                 <li><Link to="/admin" className="hover:text-white text-white/60">Admin</Link></li>
               </ul>
             </div>
+            <nav aria-label="More pages" data-testid="footer-more" className="col-span-2 sm:col-span-3 flex flex-wrap gap-x-6 gap-y-2.5 border-t border-white/10 pt-6">
+              <Link to="/pricing" className="text-white/70 hover:text-white transition-colors">Pricing & Packages</Link>
+              <Link to="/free-quote" data-testid="footer-free-quote" className="text-white/70 hover:text-white transition-colors">Get a free quote</Link>
+              <Link to="/work" className="text-white/70 hover:text-white transition-colors">Our work</Link>
+              <Link to="/case-studies" className="text-white/70 hover:text-white transition-colors">Case studies</Link>
+              <Link to="/blog" className="text-white/70 hover:text-white transition-colors">Blog</Link>
+              <Link to="/locations" className="text-[#8fb3ff] hover:text-white transition-colors">All locations →</Link>
+              <Link to="/us" className="text-white/70 hover:text-white transition-colors">USA clients</Link>
+              <Link to="/uk" className="text-white/70 hover:text-white transition-colors">UK clients</Link>
+              <Link to="/de" className="text-white/70 hover:text-white transition-colors">Deutschland</Link>
+            </nav>
           </div>
         </div>
 

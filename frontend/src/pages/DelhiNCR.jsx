@@ -4,6 +4,7 @@ import { ArrowUpRight, MapPin, MessageCircle, Check, Star, ChevronRight } from "
 import Seo from "@/components/Seo";
 import { Reveal, MaskLines } from "@/components/Reveal";
 import ContactForm from "@/components/ContactForm";
+import { ContentFaqSlot, ContentIntro, ContentSections, mergeFaqs, useContentBlock } from "@/components/ContentBlock";
 import { SERVICES, NCR_AREAS, OFFERS, waLink } from "@/data/site";
 import { localBusinessSchema, getSiteConfig, faqSchema, breadcrumbSchema } from "@/lib/siteConfig";
 
@@ -15,16 +16,22 @@ const NCR_REVIEWS = [
 
 // Exact-match local keyword anchors -> the matching programmatic location pages (strong internal linking).
 const POPULAR_SEARCHES = [
-  { label: "Freelance web developer in Gurgaon", to: "/freelance-website-developer/gurgaon-india" },
-  { label: "SEO expert in Noida", to: "/freelance-seo-expert/noida-india" },
+  // App development, custom software and AI automation first; every link is
+  // resolved to the primary URL of its page by CanonicalLink.
+  { label: "App developer in Gurgaon", to: "/freelance-app-developer/gurgaon-india" },
+  { label: "Software developer in Gurgaon", to: "/freelance-software-developer/gurgaon-india" },
+  { label: "AI automation consultant in Gurgaon", to: "/freelance-ai-consultant/gurgaon-india" },
   { label: "App developer in Delhi", to: "/freelance-app-developer/delhi-india" },
-  { label: "Digital marketing consultant in Faridabad", to: "/freelance-digital-marketing-consultant/faridabad-india" },
+  { label: "Software developer in Delhi", to: "/freelance-software-developer/delhi-india" },
+  { label: "App developer in Noida", to: "/freelance-app-developer/noida-india" },
+  { label: "Software developer in Noida", to: "/freelance-software-developer/noida-india" },
   { label: "AI consultant in Ghaziabad", to: "/freelance-ai-consultant/ghaziabad-india" },
-  { label: "WhatsApp marketing in Gurgaon", to: "/whatsapp-marketing-freelancer/gurgaon-india" },
+  { label: "Freelance web developer in Gurgaon", to: "/freelance-website-developer/gurgaon-india" },
   { label: "Website developer in Greater Noida", to: "/freelance-website-developer/greater-noida-india" },
   { label: "SEO expert in Delhi", to: "/freelance-seo-expert/delhi-india" },
-  { label: "Software developer in Noida", to: "/freelance-software-developer/noida-india" },
-  { label: "App developer in Gurgaon", to: "/freelance-app-developer/gurgaon-india" },
+  { label: "SEO expert in Noida", to: "/freelance-seo-expert/noida-india" },
+  { label: "Digital marketing consultant in Faridabad", to: "/freelance-digital-marketing-consultant/faridabad-india" },
+  { label: "WhatsApp marketing in Gurgaon", to: "/whatsapp-marketing-freelancer/gurgaon-india" },
 ];
 
 const NCR_FAQS = [
@@ -37,6 +44,9 @@ const NCR_FAQS = [
 
 export default function DelhiNCR() {
   const path = "/delhi-ncr";
+  // Admin-written copy for this page (Admin → Page content).
+  const block = useContentBlock(path);
+  const faqs = mergeFaqs(block, NCR_FAQS);
   const jsonLd = [
     localBusinessSchema({
       city: "Delhi NCR",
@@ -46,7 +56,7 @@ export default function DelhiNCR() {
       areaServed: ["Delhi", "Gurgaon", "Noida", "Greater Noida", "Faridabad", "Ghaziabad"],
       reviews: NCR_REVIEWS,
     }),
-    faqSchema(NCR_FAQS),
+    faqSchema(faqs),
     breadcrumbSchema([
       { name: "Home", path: "" },
       { name: "Delhi NCR", path },
@@ -84,6 +94,9 @@ export default function DelhiNCR() {
         </div>
       </section>
 
+      {/* Admin-written introduction */}
+      <ContentIntro block={block} />
+
       {/* OFFERS RECAP */}
       <section className="bg-white border-y border-line">
         <div className="mx-auto max-w-[1400px] px-5 md:px-10 py-16">
@@ -117,7 +130,7 @@ export default function DelhiNCR() {
               </div>
               <div className="mt-4 flex flex-wrap gap-x-3 gap-y-1.5">
                 {SERVICES.map((s) => (
-                  <Link key={s.slug} to={`/${s.slug}/${a.slug}`} data-testid={`ncr-link-${s.slug}-${a.slug}`} className="text-sm text-ink/60 hover:text-brand link-underline">{s.short}</Link>
+                  <Link key={s.slug} to={`/${s.slug}/${a.slug}`} data-testid={`ncr-link-${s.slug}-${a.slug}`} className="text-sm text-ink/60 hover:text-brand link-underline">{s.navLabel || s.short}</Link>
                 ))}
               </div>
             </div>
@@ -184,13 +197,17 @@ export default function DelhiNCR() {
         </div>
       </section>
 
+      {/* Admin-written sections, above the FAQ */}
+      <ContentSections block={block} />
+
       {/* FAQ */}
       <section className="bg-white border-y border-line">
         <div className="mx-auto max-w-[900px] px-5 md:px-10 py-16 md:py-24">
           <p className="overline">/ Delhi NCR FAQs</p>
           <h2 className="mt-5 font-heading font-extrabold tracking-tighter text-3xl sm:text-4xl lg:text-5xl">Answered.</h2>
+          <ContentFaqSlot />
           <div className="mt-10 divide-y divide-line">
-            {NCR_FAQS.map((f, i) => (
+            {faqs.map((f, i) => (
               <details key={f.q} className="group py-5" data-testid={`ncr-faq-${i}`}>
                 <summary className="flex cursor-pointer list-none items-center justify-between gap-4 font-heading text-lg md:text-xl font-semibold tracking-tight">
                   {f.q}

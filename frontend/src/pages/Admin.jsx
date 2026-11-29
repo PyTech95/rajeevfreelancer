@@ -8,6 +8,7 @@ import SiteSettings from "@/pages/admin/SiteSettings";
 import ApiSettings from "@/pages/admin/ApiSettings";
 import Notifications from "@/pages/admin/Notifications";
 import SeoTools from "@/pages/admin/SeoTools";
+import ContentBlocks from "@/pages/admin/ContentBlocks";
 import SeoWorkflow from "@/pages/admin/SeoWorkflow";
 import BlogManager from "@/pages/admin/BlogManager";
 import CaseStudyManager from "@/pages/admin/CaseStudyManager";
@@ -249,6 +250,7 @@ function Dashboard() {
         <ApiSettings />
         <SeoWorkflow />
         <SeoTools />
+        <ContentBlocks />
         <section id="admin-blog" className="scroll-mt-6"><BlogManager /></section>
         <WorkManager />
         <CaseStudyManager />
