@@ -71,7 +71,8 @@
     "build": "python3 scripts/export-catalog.py && craco build && node scripts/prerender.mjs",
     "test": "craco test",
     "prerender": "node scripts/prerender.mjs",
-    "check:seo": "node scripts/check-seo.mjs"
+    "check:seo": "node scripts/check-seo.mjs",
+    "check:urls": "node scripts/test-primary-urls.mjs && node scripts/test-free-quote.mjs"
   },
   "browserslist": {
     "production": [

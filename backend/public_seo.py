@@ -14,7 +14,8 @@ from functools import lru_cache
 from pathlib import Path
 from urllib.parse import urlsplit, quote, urlencode
 from xml.sax.saxutils import escape as xml_escape
-from live_service_catalog import canonical_service_path, PREFERRED_SERVICE_SLUGS
+from live_service_catalog import (canonical_service_path, LIVE_SERVICES, PREFERRED_SERVICE_SLUGS, PRIORITY_SERVICE_SLUGS,
+                                  SERVICE_NAV_LABELS, SERVICE_ORDER)
 from gsc_route_policy import ROUTE_STATUS, LEGACY_REDIRECTS, apply_index_policy, location_for_path, status_for_path
 from ai_discovery import robots_text
 from sitemap_shards import render_sitemap_files, render_grouped_sitemap_files
@@ -140,6 +141,49 @@ def markdown_html(markdown: str) -> str:
     if code_lines:
         out.append("<pre><code>" + esc("\n".join(code_lines)) + "</code></pre>")
     return "\n".join(out)
+
+
+# Prerendered pages (besides the service hubs) that accept an admin-written block.
+CONTENT_BLOCK_PAGES = frozenset({"/delhi-ncr"})
+CONTENT_BLOCK_FIELDS = ("custom_intro_md", "custom_sections_md", "custom_faqs")
+CONTENT_BLOCK_MAX_FAQS = 12
+
+
+def clean_content_block(block) -> dict | None:
+    """Public shape of an admin-written content block, or None when it is empty."""
+    if not isinstance(block, dict):
+        return None
+    intro = str(block.get("custom_intro_md") or "").strip()
+    sections = str(block.get("custom_sections_md") or "").strip()
+    faqs = [{"q": str(f.get("q", "")).strip(), "a": str(f.get("a", "")).strip()} for f in (block.get("custom_faqs") or [])
+            if isinstance(f, dict) and str(f.get("q", "")).strip() and str(f.get("a", "")).strip()][:CONTENT_BLOCK_MAX_FAQS]
+    if not (intro or sections or faqs):
+        return None
+    result = {"custom_intro_md": intro, "custom_sections_md": sections, "custom_faqs": faqs}
+    if block.get("path"):
+        result["path"] = str(block["path"])
+    if block.get("updated_at"):
+        result["updated_at"] = str(block["updated_at"])
+    return result
+
+
+def content_block_intro_html(block: dict | None) -> str:
+    if not block or not block.get("custom_intro_md"):
+        return ""
+    return '<section class="rf-content-intro" data-rf-block="intro">' + markdown_html(block["custom_intro_md"]) + "</section>"
+
+
+def content_block_sections_html(block: dict | None) -> str:
+    if not block or not block.get("custom_sections_md"):
+        return ""
+    return '<section class="rf-content-sections" data-rf-block="sections">' + markdown_html(block["custom_sections_md"]) + "</section>"
+
+
+def content_block_faqs_html(block: dict | None) -> str:
+    faqs = (block or {}).get("custom_faqs") or []
+    if not faqs:
+        return ""
+    return '<section class="rf-content-faqs" data-rf-block="faqs">' + "".join(f'<h3>{esc(f["q"])}</h3><p>{esc(f["a"])}</p>' for f in faqs) + "</section>"
 
 
 def faq_html(faqs) -> str:
@@ -271,10 +315,38 @@ def _asset_tags(path: str, modified_ns: int, size: int):
     return css, scripts
 
 
+def service_links(limit: int | None = None) -> list:
+    """(label, primary hub path) for every service: app, software and AI first."""
+    known = {service["slug"]: service for service in LIVE_SERVICES}
+    ordered = [slug for slug in SERVICE_ORDER if slug in known] + [slug for slug in known if slug not in SERVICE_ORDER]
+    links = [(SERVICE_NAV_LABELS.get(slug) or known[slug].get("short") or known[slug]["name"], canonical_service_path("/" + slug)) for slug in ordered]
+    return links[:limit] if limit else links
+
+
+def priority_nav_html() -> str:
+    """The three priority hubs, first in the navigation of every server-rendered page."""
+    return "".join(f'<a href="{esc(href)}">{esc(label)}</a>' for label, href in service_links(len(PRIORITY_SERVICE_SLUGS)))
+
+
+def site_links_html() -> str:
+    """Footer link block shared by every server-rendered page."""
+    services = "".join(f'<a href="{esc(href)}">{esc(label)}</a>' for label, href in service_links())
+    places = '<a href="/delhi-ncr">Delhi NCR</a><a href="/locations">All locations</a><a href="/service-areas">Service areas</a>'
+    more = '<a href="/work">Work</a><a href="/case-studies">Case studies</a><a href="/pricing">Pricing</a><a href="/free-quote">Free quote</a><a href="/blog">Insights</a><a href="/contact">Contact</a>'
+    return f'<nav aria-label="Services">{services}</nav><nav aria-label="Places">{places}</nav><nav aria-label="More">{more}</nav>'
+
+
+def priority_links_html(heading: str = "App, software and AI projects in Delhi NCR") -> str:
+    """Closing block of every article: the priority hubs and the Delhi NCR page."""
+    links = [(label, href) for label, href in service_links(len(PRIORITY_SERVICE_SLUGS))] + [("Delhi NCR services", "/delhi-ncr")]
+    items = "".join(f'<li><a href="{esc(href)}">{esc(label)}</a></li>' for label, href in links)
+    return f'<section class="rf-priority-links" aria-label="Services"><h2>{esc(heading)}</h2><ul>{items}</ul></section>'
+
+
 def html_document(*, settings: dict, path: str, title: str, description: str, body: str,
                   data: dict | None = None, schema: list | None = None,
                   index: bool = True, article: bool = False, heading: str | None = None, page_image: str | None = None, canonical_override: str | None = None, build_dir: Path = BUILD_DIR,
-                  breadcrumbs: list | None = None) -> str:
+                  breadcrumbs: list | None = None, canonical_path: str | None = None) -> str:
     from ai_runtime import public_settings_view
     settings = public_settings_view(settings)
     base = canonical_origin(settings)
@@ -284,7 +356,10 @@ def html_document(*, settings: dict, path: str, title: str, description: str, bo
     seo, contact, business = settings.get("seo", {}), settings.get("contact", {}), settings.get("business", {})
     name = seo.get("site_name", "Rajeev Freelancer")
     robots = "index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1" if index and seo.get("robots_index", True) else "noindex, follow"
-    url = base + (canonical_override or canonical_service_path(path))
+    # canonical_path: the caller already resolved the primary URL of this page
+    # (service/place pages). Unlike canonical_override it does not force a
+    # canonical tag onto a noindex page.
+    url = base + (canonical_override or canonical_path or canonical_service_path(path))
     canonical_tag = f'<link data-rh="true" rel="canonical" href="{esc(url)}">' if robots.startswith("index,") or canonical_override else ""
     image = public_asset(page_image or seo.get("og_image"), base)
     css, scripts = "", ""
@@ -309,14 +384,16 @@ def html_document(*, settings: dict, path: str, title: str, description: str, bo
     person = {"@type": "Person", "@id": base + "/#rajeev", "name": business.get("founder_name") or "Rajeev Kumar", "url": base + "/about", "worksFor": {"@id": base + "/#organization"}}
     nodes = [entity, person, {"@type": "WebSite", "@id": base + "/#website", "name": name, "url": base + "/", "publisher": {"@id": base + "/#organization"}}, {"@type": "WebPage", "@id": url + "#webpage", "url": url, "name": title, "description": description, "isPartOf": {"@id": base + "/#website"}}, {"@type": "BreadcrumbList", "itemListElement": crumb_items}] + (schema or [])
     public_settings = {k: v for k, v in settings.items() if k in {"seo", "contact", "social", "business", "tracking", "marketing"}}
-    bootstrap = {"path": path, "settings": public_settings, "data": data or {}}
+    # "live": settings and page data were read from the database for this very
+    # response, so the browser must not request /api/settings or the page API again.
+    bootstrap = {"path": path, "settings": public_settings, "data": data or {}, "live": True}
     google_line = ""
     if business.get("reviews_verified") and business.get("rating"):
         listing = business.get("google_maps_url") or business.get("google_profile_url") or ""
         reviews_text = f" · {esc(business.get('reviews_count'))} reviews" if business.get("reviews_count") else ""
         label = f"Rated {esc(business.get('rating'))}/5 on Google{reviews_text}"
         google_line = f'<p><a href="{esc(listing)}" rel="noopener">{label}</a></p>' if listing else f"<p>{label}</p>"
-    document = f'''<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>{esc(title)}</title><meta name="description" content="{esc(description)}"><meta name="robots" content="{robots}">{canonical_tag}<link rel="alternate" type="application/rss+xml" title="{esc(name)} insights" href="/feed.xml"><meta property="og:type" content="{'article' if article else 'website'}"><meta property="og:site_name" content="{esc(name)}"><meta property="og:title" content="{esc(title)}"><meta property="og:description" content="{esc(description)}"><meta property="og:url" content="{esc(url)}">{f'<meta property="og:image" content="{esc(image)}">' if image else ''}<meta name="twitter:card" content="summary_large_image"><meta name="twitter:title" content="{esc(title)}"><meta name="twitter:description" content="{esc(description)}">{f'<meta name="twitter:image" content="{esc(image)}">' if image else ''}{f'<meta name="google-site-verification" content="{esc(seo.get("google_verification"))}">' if seo.get("google_verification") else ''}{f'<meta name="twitter:site" content="{esc(seo.get("twitter_handle"))}">' if seo.get("twitter_handle") else ''}<meta property="og:locale" content="{esc(seo.get("default_locale") or "en")}">{css}<style>.seo-document{{max-width:900px;margin:auto;padding:32px 24px;font:17px/1.7 system-ui;color:#181818}}.seo-document h1{{font-size:clamp(2rem,6vw,3.5rem);line-height:1.12;margin:28px 0}}.seo-document h2{{font-size:1.6rem;margin:36px 0 12px}}.seo-document h3{{font-size:1.15rem;margin:24px 0 10px}}.seo-document p{{margin:16px 0}}.seo-document a{{color:#0055ff;text-decoration:underline}}.seo-document nav{{display:flex;gap:16px;flex-wrap:wrap}}.seo-document ul,.seo-document ol{{padding-left:24px;list-style:revert}}.seo-document img{{max-width:100%;height:auto}}.seo-document pre{{overflow:auto;background:#f5f5f5;padding:16px}}.seo-document footer{{border-top:1px solid #ddd;padding-top:24px;margin-top:40px}}.rf-local-facts{{margin-top:40px;border-top:1px solid #ddd;padding-top:8px}}.rf-local-facts dl{{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px 24px;margin:16px 0}}.rf-local-facts dt{{font-size:.8rem;text-transform:uppercase;letter-spacing:.04em;color:#666}}.rf-local-facts dd{{margin:2px 0 0;font-weight:600}}.rf-links{{columns:2;column-gap:24px}}.rf-links li{{break-inside:avoid}}</style><script type="application/ld+json">{safe_json({"@context":"https://schema.org","@graph":nodes})}</script><script>window.__RF_BOOTSTRAP__={safe_json(bootstrap)}</script>{scripts}</head><body><div id="root"><div class="seo-document"><header><a href="/">{esc(name)}</a><nav aria-label="Main"><a href="/services">Services</a><a href="/locations">Locations</a><a href="/about">About</a><a href="/blog">Insights</a><a href="/contact">Contact</a></nav></header><main id="main">{crumbs}<h1>{esc(heading or title)}</h1>{body}</main><footer><p>{esc(name)} · {esc(business.get('address', ''))}</p><p><a href="tel:{esc(contact.get('phone'))}">{esc(contact.get('phone'))}</a> · <a href="mailto:{esc(contact.get('email'))}">{esc(contact.get('email'))}</a></p>{google_line}</footer></div></div></body></html>'''
+    document = f'''<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>{esc(title)}</title><meta name="description" content="{esc(description)}"><meta name="robots" content="{robots}">{canonical_tag}<link rel="alternate" type="application/rss+xml" title="{esc(name)} insights" href="/feed.xml"><meta property="og:type" content="{'article' if article else 'website'}"><meta property="og:site_name" content="{esc(name)}"><meta property="og:title" content="{esc(title)}"><meta property="og:description" content="{esc(description)}"><meta property="og:url" content="{esc(url)}">{f'<meta property="og:image" content="{esc(image)}">' if image else ''}<meta name="twitter:card" content="summary_large_image"><meta name="twitter:title" content="{esc(title)}"><meta name="twitter:description" content="{esc(description)}">{f'<meta name="twitter:image" content="{esc(image)}">' if image else ''}{f'<meta name="google-site-verification" content="{esc(seo.get("google_verification"))}">' if seo.get("google_verification") else ''}{f'<meta name="twitter:site" content="{esc(seo.get("twitter_handle"))}">' if seo.get("twitter_handle") else ''}<meta property="og:locale" content="{esc(seo.get("default_locale") or "en")}">{css}<style>.seo-document{{max-width:900px;margin:auto;padding:32px 24px;font:17px/1.7 system-ui;color:#181818}}.seo-document h1{{font-size:clamp(2rem,6vw,3.5rem);line-height:1.12;margin:28px 0}}.seo-document h2{{font-size:1.6rem;margin:36px 0 12px}}.seo-document h3{{font-size:1.15rem;margin:24px 0 10px}}.seo-document p{{margin:16px 0}}.seo-document a{{color:#0055ff;text-decoration:underline}}.seo-document nav{{display:flex;gap:16px;flex-wrap:wrap}}.seo-document ul,.seo-document ol{{padding-left:24px;list-style:revert}}.seo-document img{{max-width:100%;height:auto}}.seo-document pre{{overflow:auto;background:#f5f5f5;padding:16px}}.seo-document footer{{border-top:1px solid #ddd;padding-top:24px;margin-top:40px}}.rf-local-facts{{margin-top:40px;border-top:1px solid #ddd;padding-top:8px}}.rf-local-facts dl{{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px 24px;margin:16px 0}}.rf-local-facts dt{{font-size:.8rem;text-transform:uppercase;letter-spacing:.04em;color:#666}}.rf-local-facts dd{{margin:2px 0 0;font-weight:600}}.rf-links{{columns:2;column-gap:24px}}.rf-links li{{break-inside:avoid}}</style><script type="application/ld+json">{safe_json({"@context":"https://schema.org","@graph":nodes})}</script><script>window.__RF_BOOTSTRAP__={safe_json(bootstrap)}</script>{scripts}</head><body><div id="root"><div class="seo-document"><header><a href="/">{esc(name)}</a><nav aria-label="Main">{priority_nav_html()}<a href="/services">All services</a><a href="/delhi-ncr">Delhi NCR</a><a href="/work">Work</a><a href="/about">About</a><a href="/blog">Insights</a><a href="/contact">Contact</a></nav></header><main id="main">{crumbs}<h1>{esc(heading or title)}</h1>{body}</main><footer>{site_links_html()}<p>{esc(name)} · {esc(business.get('address', ''))}</p><p><a href="tel:{esc(contact.get('phone'))}">{esc(contact.get('phone'))}</a> · <a href="mailto:{esc(contact.get('email'))}">{esc(contact.get('email'))}</a></p>{google_line}</footer></div></div></body></html>'''
 
     # Helmet owns these nodes after the interactive app mounts. Without this
     # marker, manually rendered tags would remain beside a second CSR set.
@@ -341,13 +418,19 @@ def post_html(post: dict, settings: dict, *, related=None, build_dir: Path = BUI
         body += f'<img src="{esc(image)}" alt="{esc(post.get("cover_alt") or post.get("title"))}" width="1200" height="675" decoding="async">'
     body += markdown_html(post["body_md"]) if post.get("body_md") else "".join(f'<p>{esc(p)}</p>' for p in post.get("body", []))
     body += faq_html(post.get("faqs"))
+    related_rows = [row for row in (related or []) if isinstance(row, dict) and SLUG.fullmatch(str(row.get("slug", "")))]
+    if related_rows:
+        body += '<section aria-label="Keep reading"><h2>Keep reading</h2><ul>' + "".join(
+            f'<li><a href="/blog/{esc(row["slug"])}">{esc(row.get("title"))}</a></li>' for row in related_rows) + '</ul></section>'
+    # Every article hands the reader (and the crawler) on to the priority hubs.
+    body += priority_links_html()
     nodes = [{"@type": "BlogPosting", "@id": base + path + "#article", "url": base + path, "headline": post.get("title"), "description": desc, "mainEntityOfPage": {"@id": base + path + "#webpage"}, "author": {"@id": base + "/#rajeev"}, "publisher": {"@id": base + "/#organization"}, **({"datePublished": date} if date else {}), **({"dateModified": post["updated_at"]} if post.get("updated_at") else {}), **({"image": image} if image else {})}]
     if post.get("faqs"):
         nodes.append({"@type": "FAQPage", "mainEntity": [{"@type": "Question", "name": f["q"], "acceptedAnswer": {"@type": "Answer", "text": f["a"]}} for f in post["faqs"] if f.get("q") and f.get("a")]})
     return html_document(settings=settings, path=path, title=title, heading=post.get("title"), description=desc, body=body, data={"blogPost": {"post": post, "related": related or []}}, schema=nodes, index="noindex" not in str(seo.get("robots", "")), article=True, page_image=seo.get("og_image") or image, build_dir=build_dir)
 
 
-def case_html(item: dict, settings: dict, *, build_dir: Path = BUILD_DIR) -> str:
+def case_html(item: dict, settings: dict, *, build_dir: Path = BUILD_DIR, cards: list | None = None) -> str:
     path = "/case-studies/" + item["slug"]
     body = f'<p>{esc(item.get("excerpt"))}</p><h2>The challenge</h2><p>{esc(item.get("challenge"))}</p><h2>The approach</h2>'
     body += "".join(f'<h3>{esc(a.get("h"))}</h3><p>{esc(a.get("t"))}</p>' for a in item.get("approach", []))
@@ -371,12 +454,16 @@ def case_html(item: dict, settings: dict, *, build_dir: Path = BUILD_DIR) -> str
         body += '<section><h2>Project gallery</h2>' + ''.join(gallery) + '</section>'
     if live_url or gallery:
         body += '<p><a href="/contact">Discuss a similar project</a>.</p>'
+    others = [row for row in (cards or []) if isinstance(row, dict) and row.get("slug") != item["slug"] and SLUG.fullmatch(str(row.get("slug", "")))][:2]
+    if others:
+        body += '<section aria-label="More case studies"><h2>More case studies</h2><ul>' + "".join(
+            f'<li><a href="/case-studies/{esc(row["slug"])}">{esc(row.get("title"))}</a></li>' for row in others) + '</ul></section>'
     case_schema = {"@type": "Article", "@id": base + path + "#article", "headline": item.get("title"), "description": item.get("excerpt"), "url": base + path, "mainEntityOfPage": {"@id": base + path + "#webpage"}, "author": {"@id": base + "/#rajeev"}, "publisher": {"@id": base + "/#organization"}, "articleSection": item.get("tag"), "about": item.get("industry")}
     case_image = public_asset(item.get("og") or item.get("cover"), base)
     if case_image: case_schema["image"] = case_image
     if item.get("created_at"): case_schema["datePublished"] = item["created_at"]
     if item.get("updated_at"): case_schema["dateModified"] = item["updated_at"]
-    return html_document(settings=settings, path=path, title=item.get("title", "Case study") + " — Case Study | " + settings.get("seo", {}).get("site_name", "Rajeev Freelancer"), heading=item.get("title"), description=str(item.get("excerpt") or ""), body=body, data={"caseStudy": item}, schema=[case_schema], article=True, page_image=item.get("og") or item.get("cover"), build_dir=build_dir)
+    return html_document(settings=settings, path=path, title=item.get("title", "Case study") + " — Case Study | " + settings.get("seo", {}).get("site_name", "Rajeev Freelancer"), heading=item.get("title"), description=str(item.get("excerpt") or ""), body=body, data={"caseStudy": item, **({"cases": {"items": cards}} if cards is not None else {})}, schema=[case_schema], article=True, page_image=item.get("og") or item.get("cover"), build_dir=build_dir)
 
 
 
@@ -451,7 +538,9 @@ def live_home_html(document: str, payload: dict, settings: dict) -> str:
     from ai_runtime import public_settings_view
     public_settings = public_settings_view(settings)
     public_settings = {key: value for key, value in public_settings.items() if key in {'seo', 'contact', 'social', 'business', 'tracking', 'marketing'}}
-    current.update(path='/', settings=public_settings)
+    # live=True: settings and the project list were read for this response, so
+    # the browser does not request /api/settings or /api/portfolio again.
+    current.update(path='/', settings=public_settings, live=True)
     current.pop('renderedBy', None)  # Changed live regions mount without stale hydration.
     current.setdefault('data', {})['homePortfolio'] = payload
     script = '<script>window.__RF_BOOTSTRAP__=' + safe_json(current) + '</script>'
@@ -466,6 +555,78 @@ def live_home_html(document: str, payload: dict, settings: dict) -> str:
                 return ''
         return tag
     return re.sub(r'<link\b[^>]*>', preload, document)
+
+
+_BOOTSTRAP_SCRIPT = re.compile(r'(<script[^>]*>\s*window\.__RF_BOOTSTRAP__\s*=\s*)(.*?)(</script>)', re.S)
+_LD_JSON_SCRIPT = re.compile(r'(<script\b[^>]*type=["\']application/ld\+json["\'][^>]*>)(.*?)(</script>)', re.S)
+
+
+def _merge_faq_schema(document: str, faqs: list) -> str:
+    """Add admin-written questions to the page's FAQPage node (or create one)."""
+    entities = [{"@type": "Question", "name": f["q"], "acceptedAnswer": {"@type": "Answer", "text": f["a"]}} for f in faqs]
+    merged = False
+
+    def patch(match):
+        nonlocal merged
+        if merged:
+            return match[0]
+        try:
+            node = json.loads(match[2])
+        except ValueError:
+            return match[0]
+        if not isinstance(node, dict) or node.get("@type") != "FAQPage":
+            return match[0]
+        known = {str(q.get("name")) for q in node.get("mainEntity", []) if isinstance(q, dict)}
+        node["mainEntity"] = [q for q in entities if q["name"] not in known] + list(node.get("mainEntity", []))
+        merged = True
+        return match[1] + safe_json(node) + match[3]
+
+    document = _LD_JSON_SCRIPT.sub(patch, document)
+    if not merged:
+        node = {"@context": "https://schema.org", "@type": "FAQPage", "mainEntity": entities}
+        document = document.replace("</head>", '<script type="application/ld+json">' + safe_json(node) + "</script></head>", 1)
+    return document
+
+
+def live_static_html(document: str, settings: dict, *, path: str, data: dict | None = None, content_block: dict | None = None) -> str:
+    """Serve a prerendered page with the current settings and page data inside.
+
+    The build-time HTML stays byte-for-byte the same except for:
+      * the bootstrap script, which gains `liveSettings`, `live` and the page
+        data, so the browser needs no /api/settings or page API request;
+      * the three marked content-block regions, filled with the admin-written
+        copy for this page (and its questions added to the FAQ schema).
+    A page without the bootstrap script (an older build) is returned unchanged.
+    """
+    match = _BOOTSTRAP_SCRIPT.search(document)
+    if not match:
+        return document
+    try:
+        current = json.loads(match[2].rstrip('; \t\r\n'))
+    except ValueError:
+        return document
+    if not isinstance(current, dict):
+        return document
+    from ai_runtime import public_settings_view
+    public_settings = public_settings_view(settings)
+    current["liveSettings"] = {key: value for key, value in public_settings.items() if key in {"seo", "contact", "social", "business", "tracking", "marketing"}}
+    current["live"] = True
+    current.setdefault("data", {}).update(data or {})
+    block = clean_content_block(content_block)
+    if block:
+        current["data"]["contentBlock"] = block
+        regions = {"data-rf-content-intro": content_block_intro_html(block), "data-rf-content-sections": content_block_sections_html(block),
+                   "data-rf-content-faqs": content_block_faqs_html(block)}
+        if all(marker in document for marker in regions):
+            for marker, markup in regions.items():
+                document = replace_home_region(document, marker, markup)
+            if block["custom_faqs"]:
+                document = _merge_faq_schema(document, block["custom_faqs"])
+            # The filled regions differ from the build-time markup: mount instead
+            # of hydrating, exactly as the live home page does.
+            current.pop("renderedBy", None)
+    script = '<script>window.__RF_BOOTSTRAP__=' + safe_json(current) + '</script>'
+    return _BOOTSTRAP_SCRIPT.sub(lambda _: script, document, count=1)
 
 
 def work_html(payload: dict, settings: dict, *, build_dir: Path = BUILD_DIR) -> str:
@@ -522,14 +683,19 @@ def location_document_valid(doc: dict | None, path: str) -> bool:
             and isinstance(service, dict) and bool(service.get("name")) and isinstance(location, dict))
 
 
-def location_html(doc: dict, settings: dict, *, build_dir: Path = BUILD_DIR) -> str:
+def location_html(doc: dict, settings: dict, *, build_dir: Path = BUILD_DIR, content_block: dict | None = None) -> str:
     if doc.get("new_world_expansion"):
         from world_expansion import public_expansion_document
         doc = public_expansion_document(doc)
     doc = {k: v for k, v in doc.items() if k not in {"_id", "seo_reviewed_by"}}
     content, service, location = doc.get("content", {}), doc.get("service", {}), doc.get("location", {})
     path = canonical_path(doc.get("canonical") or ("/" + service["slug"] + "/" + location["loc_slug"]))
+    block = clean_content_block(content_block)
+    if block:
+        # Admin-written copy for this exact page; the browser app renders the same block.
+        doc["content_block"] = block
     body = "".join(f'<p>{esc(p)}</p>' for p in content.get("intro", []))
+    body += content_block_intro_html(block)
     body += "".join(f'<h3>{esc(p.get("title"))}</h3><p>{esc(p.get("text"))}</p>' for p in content.get("why_choose", []))
     body += '<h2>What the service covers</h2><p>' + esc(content.get("service_details")) + '</p><h2>Project process</h2>'
     body += "".join(f'<h3>{esc(p.get("title"))}</h3><p>{esc(p.get("text"))}</p>' for p in content.get("process", []))
@@ -549,13 +715,16 @@ def location_html(doc: dict, settings: dict, *, build_dir: Path = BUILD_DIR) -> 
         source = public_asset(location.get("source_url"), canonical_origin(settings))
         if source:
             body += '<p>Location reference: <a href="' + esc(source) + '">geographic source</a>.</p>'
-    body += faq_html(content.get("faqs"))
+    body += content_block_sections_html(block)
+    # Page-specific questions written in the admin come first.
+    page_faqs = [*((block or {}).get("custom_faqs") or []), *[f for f in content.get("faqs", []) if isinstance(f, dict)]]
+    body += faq_html(page_faqs)
     area = {"@type": "Place" if location.get("location_type") == "locality" else "City", "name": location.get("city")}
     if facts and facts["place"].get("latitude") is not None:
         area = {**area, "geo": {"@type": "GeoCoordinates", "latitude": facts["place"]["latitude"], "longitude": facts["place"]["longitude"]},
                 "containedInPlace": {"@type": "Country", "name": location.get("country") or facts["place"]["country"]}}
-    nodes = [{"@type": "Service", "name": service.get("name"), "serviceType": service.get("name"), "provider": {"@id": canonical_origin(settings) + "/#organization"}, "areaServed": area, "url": canonical_origin(settings) + canonical_service_path(path)}]
-    faqs = [f for f in content.get("faqs", []) if isinstance(f, dict) and f.get("q") and f.get("a")]
+    nodes = [{"@type": "Service", "name": service.get("name"), "serviceType": service.get("name"), "provider": {"@id": canonical_origin(settings) + "/#organization"}, "areaServed": area, "url": canonical_origin(settings) + path}]
+    faqs = [f for f in page_faqs if isinstance(f, dict) and f.get("q") and f.get("a")]
     if faqs:
         nodes.append({"@type": "FAQPage", "mainEntity": [{"@type": "Question", "name": f["q"], "acceptedAnswer": {"@type": "Answer", "text": f["a"]}} for f in faqs]})
     # The initial server HTML must offer the same useful onward journeys as
@@ -575,8 +744,10 @@ def location_html(doc: dict, settings: dict, *, build_dir: Path = BUILD_DIR) -> 
         trail.append((str(service.get("name") or "Service"), canonical_service_path("/" + service_slug)))
     if isinstance(country_slug, str) and SLUG.fullmatch(country_slug):
         trail.append((str(location.get("country") or "Country"), "/locations/" + country_slug))
-    trail.append((str(location.get("city") or content.get("h1") or service["name"]), canonical_service_path(path)))
-    return html_document(settings=settings, path=path, title=content.get("title") or service["name"], heading=content.get("h1") or service["name"], description=str(content.get("meta_description") or ""), body=body, data={"locationPage": doc}, schema=nodes, index=not doc.get("seo_noindex") and (not doc.get("is_new_location") or doc.get("seo_reviewed") is True), build_dir=build_dir, breadcrumbs=trail)
+    trail.append((str(location.get("city") or content.get("h1") or service["name"]), path))
+    # `path` is the primary URL of this service/place pair: the other spelling is
+    # redirected before rendering, so the canonical always points at this page.
+    return html_document(settings=settings, path=path, title=content.get("title") or service["name"], heading=content.get("h1") or service["name"], description=str(content.get("meta_description") or ""), body=body, data={"locationPage": doc}, schema=nodes, index=not doc.get("seo_noindex") and (not doc.get("is_new_location") or doc.get("seo_reviewed") is True), build_dir=build_dir, breadcrumbs=trail, canonical_path=path)
 
 
 def sitemap_xml(entries: dict, origin: str) -> str:
@@ -651,12 +822,54 @@ def sitemap_groups(entries: dict, city_map: dict, service_map: dict) -> list:
     return ordered
 
 
-def build_public_router(*, db, get_settings, services, city_map, fallback_content, build_dir: Path = BUILD_DIR):
+def build_public_router(*, db, get_settings, services, city_map, fallback_content, build_dir: Path = BUILD_DIR,
+                        content_blocks=None, case_cards=None, sitemap_cache_seconds: float = 0):
+    """Public HTML, sitemaps and crawl files.
+
+    content_blocks(path)   async → the admin-written content block of a page, or None
+    case_cards()           async → lean published case-study cards for the service hubs
+    sitemap_cache_seconds  keep the rendered sitemap files in memory for this long
+                           (0 = always rebuild; production passes a few minutes)
+    """
+    import time
     from fastapi import APIRouter, HTTPException, Request
     from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse, Response
+    from location_resolver import resolve_location
+    try:
+        from pymongo.errors import PyMongoError
+    except ImportError:  # pragma: no cover - pymongo is a hard dependency of the app
+        class PyMongoError(Exception):
+            pass
     router = APIRouter()
     service_map = {s["slug"]: s for s in services}
     headers = {"Cache-Control": "public, max-age=60, must-revalidate"}
+    # A browser must not remember a twin → primary redirect forever: the primary
+    # of a pair can change when new Search Console evidence is recorded.
+    redirect_headers = {"Cache-Control": "public, max-age=86400"}
+
+    def routed_primary(path: str) -> str:
+        """Primary URL of a hub or service/place path, limited to services this app serves."""
+        target = canonical_service_path(path)
+        if target == path:
+            return path
+        return target if target.strip("/").split("/")[0] in service_map else path
+
+    def with_query(target: str, request) -> str:
+        return target + ("?" + request.url.query if request.url.query else "")
+
+    async def block_for(path: str):
+        if content_blocks is None:
+            return None
+        try:
+            return clean_content_block(await content_blocks(path))
+        except PyMongoError:
+            return None  # optional copy must never take a page down
+
+    def unavailable():
+        # Temporary database trouble: say so. A crawler retries a 503; it would
+        # drop a page that answered "not found" or "noindex".
+        return HTMLResponse('<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Temporarily unavailable</title></head><body><h1>Temporarily unavailable</h1><p>Please try again in a few minutes.</p></body></html>',
+                            status_code=503, headers={"Retry-After": "120", "Cache-Control": "no-store"})
 
     @router.api_route("/BingSiteAuth.xml", methods=["GET", "HEAD"], include_in_schema=False)
     async def bing_site_verification():
@@ -727,13 +940,16 @@ def build_public_router(*, db, get_settings, services, city_map, fallback_conten
                 doc = await db.location_pages.find_one({"$or": [{"canonical": path}, {"key": f"{bits[0]}::{bits[1]}"}]}, {"_id": 0})
                 if not location_document_valid(doc, path) or doc.get("is_new_location") and doc.get("seo_reviewed") is not True:
                     entries.pop(path, None)
+        # One URL per page. `entries` now holds every spelling that is indexable in
+        # its own right; each is listed under the primary URL of its pair (the
+        # other spelling redirects there and serves this very page).
+        # The row kept for a pair is the record its page serves (location_resolver):
+        # the primary spelling's own when it is published, else the other spelling's.
         preferred_entries = {}
         for path, row in entries.items():
             if status_for_path(path).get("noindex") and row.get("seo_reviewed") is not True:
                 continue
-            preferred = canonical_service_path(path)
-            if status_for_path(preferred).get("noindex") and row.get("seo_reviewed") is not True:
-                continue
+            preferred = routed_primary(path)
             if preferred not in preferred_entries or preferred == path:
                 preferred_entries[preferred] = row
         return preferred_entries
@@ -745,18 +961,37 @@ def build_public_router(*, db, get_settings, services, city_map, fallback_conten
             return render_grouped_sitemap_files(sitemap_groups(entries, city_map, service_map), origin)
         return render_sitemap_files(entries, origin, prefix="public")
 
+    # Google reads the index and its 16 children within minutes of each other.
+    # Without this, every one of those 17 requests scanned all ~40,000 page
+    # records again and blocked other requests meanwhile.
+    sitemap_cache = {"at": 0.0, "origin": None, "entries": None, "files": None}
+
+    async def cached_inventory(settings):
+        origin = canonical_origin(settings)
+        fresh = sitemap_cache_seconds > 0 and sitemap_cache["entries"] is not None and sitemap_cache["origin"] == origin \
+            and time.monotonic() - sitemap_cache["at"] < sitemap_cache_seconds
+        if not fresh:
+            entries = await inventory(settings)
+            sitemap_cache.update(at=time.monotonic(), origin=origin, entries=entries, files=None)
+        return sitemap_cache["entries"]
+
+    async def cached_public_files(settings):
+        entries = await cached_inventory(settings)
+        if sitemap_cache["files"] is None:
+            sitemap_cache["files"] = public_sitemap_files(entries, canonical_origin(settings))
+        return sitemap_cache["files"]
+
     @router.api_route("/sitemap.xml", methods=["GET", "HEAD"], include_in_schema=False)
     async def public_sitemap():
         settings = await get_settings()
-        entries = await inventory(settings)
         indexing = settings.get("seo", {}).get("robots_index", True)
-        files = public_sitemap_files(entries if indexing else {}, canonical_origin(settings))
+        files = await cached_public_files(settings) if indexing else public_sitemap_files({}, canonical_origin(settings))
         return Response(files["root_xml"], media_type="application/xml", headers={**headers, **({"X-Robots-Tag": "noindex, follow"} if not indexing else {})})
 
     @router.api_route("/api/sitemaps/content.xml", methods=["GET", "HEAD"], include_in_schema=False)
     async def content_sitemap():
         settings = await get_settings()
-        entries = await inventory(settings)
+        entries = await cached_inventory(settings)
         static = static_entries(load_manifest(build_dir))
         dynamic = {path: row for path, row in entries.items() if path not in static}
         indexing = settings.get("seo", {}).get("robots_index", True)
@@ -772,10 +1007,10 @@ def build_public_router(*, db, get_settings, services, city_map, fallback_conten
         settings = await get_settings()
         if not settings.get("seo", {}).get("robots_index", True):
             raise HTTPException(404, "Sitemap not found")
-        entries = await inventory(settings)
         if grouped:
-            files = public_sitemap_files(entries, canonical_origin(settings))
+            files = await cached_public_files(settings)
         else:
+            entries = await cached_inventory(settings)
             prefix = shard_name.split("-", 1)[0]
             if prefix == "content":
                 static = static_entries(load_manifest(build_dir))
@@ -850,6 +1085,9 @@ def build_public_router(*, db, get_settings, services, city_map, fallback_conten
             legacy_services.update({"software-engineering": "freelance-software-developer", "ecommerce-websites": "freelance-website-developer", "ios-apps": "freelance-app-developer", "android-apps": "freelance-app-developer"})
             if parts[1] in legacy_services:
                 return RedirectResponse(canonical_service_path("/" + legacy_services[parts[1]]), status_code=301)
+        # One URL per service hub: the other spelling moves permanently.
+        if len(parts) == 1 and parts[0] in service_map and routed_primary(path) != path:
+            return RedirectResponse(with_query(routed_primary(path), request), status_code=301, headers=redirect_headers)
         response_headers = dict(headers)
         if path == "/" and (build_dir / "index.html").is_file():
             from portfolio import merged_projects, listing
@@ -860,7 +1098,7 @@ def build_public_router(*, db, get_settings, services, city_map, fallback_conten
                 response_headers["X-Robots-Tag"] = "noindex, follow"
             return HTMLResponse(live_home_html(document, payload, settings), headers=response_headers)
         if path == "/work" or len(parts) == 2 and parts[0] == "work":
-            from portfolio import INDEX_TITLE, INDEX_DESCRIPTION, INDEX_HEADING, merged_projects, listing, detail
+            from portfolio import INDEX_TITLE, INDEX_DESCRIPTION, INDEX_HEADING, merged_projects, listing, detail, taxonomy
             rows = await merged_projects(db)
             response_headers["Cache-Control"] = "public, max-age=0, must-revalidate"
             if path != "/work":
@@ -904,7 +1142,9 @@ def build_public_router(*, db, get_settings, services, city_map, fallback_conten
             if filtered or settings.get('seo', {}).get('robots_index') is False:
                 response_headers['X-Robots-Tag'] = 'noindex, follow'
             schema = [{'@type': 'ItemList', 'itemListElement': [{'@type': 'ListItem', 'position': (page - 1) * page_size + i + 1, 'name': item['title'], 'url': canonical_origin(settings) + '/work/' + item['slug']} for i, item in enumerate(payload['items'])]}]
-            return HTMLResponse(html_document(settings=settings, path=path, title=INDEX_TITLE, heading=INDEX_HEADING, description=INDEX_DESCRIPTION, body=body, data={'portfolio': payload}, schema=schema, index=not filtered, canonical_override='/work', build_dir=build_dir), headers=response_headers)
+            return HTMLResponse(html_document(settings=settings, path=path, title=INDEX_TITLE, heading=INDEX_HEADING, description=INDEX_DESCRIPTION, body=body,
+                                             # The filter options travel with the page: no /api/portfolio/taxonomy request on load.
+                                             data={'portfolio': payload, 'portfolioTaxonomy': taxonomy()}, schema=schema, index=not filtered, canonical_override='/work', build_dir=build_dir), headers=response_headers)
         if path.startswith("/work/"):
             return await missing(settings, path)
         if path == "/service-areas":
@@ -950,47 +1190,64 @@ def build_public_router(*, db, get_settings, services, city_map, fallback_conten
             doc = await coll.find_one({"slug": parts[1], "published": True}, {"_id": 0})
             if not doc:
                 return await missing(settings, path)
-            rendered = post_html(doc, settings, build_dir=build_dir) if parts[0] == "blog" else case_html(doc, settings, build_dir=build_dir)
+            # The page carries what the browser app shows next to the article, so
+            # opening it needs no /api/blog or /api/case-studies request.
+            if parts[0] == "blog":
+                related = await coll.find({"published": True, "slug": {"$ne": parts[1]}}, {"_id": 0, "body": 0, "body_md": 0, "faqs": 0}).sort("created_at", -1).to_list(3)
+                rendered = post_html(doc, settings, related=related, build_dir=build_dir)
+            else:
+                rendered = case_html(doc, settings, build_dir=build_dir, cards=await case_cards() if case_cards is not None else None)
             if "noindex" in str((doc.get("seo") or {}).get("robots", "")):
                 response_headers["X-Robots-Tag"] = "noindex, follow"
             return HTMLResponse(rendered, headers=response_headers)
-        requested_location = location_for_path(city_map, parts[1], path) if len(parts) == 2 and parts[0] in service_map else None
-        if len(parts) == 2 and parts[0] in service_map and requested_location:
-            doc = await db.location_pages.find_one({"$or": [{"key": f"{parts[0]}::{parts[1]}"}, {"canonical": path}, {"canonical": path + "/"}]}, {"_id": 0})
-            if not doc:
-                service, loc = service_map[parts[0]], requested_location
-                doc = {"service": service, "location": loc, "content": fallback_content(service, loc), "canonical": path, "seo_reviewed": False, "is_new_location": loc.get("is_new_location") is True}
-            doc["canonical"] = path
-            doc = apply_index_policy(doc, path)
-            doc["is_new_location"] = doc.get("is_new_location") is True
-            doc["seo_reviewed"] = doc.get("seo_reviewed") is True
-            if doc.get("seo_noindex") or doc["is_new_location"] and not doc["seo_reviewed"]:
-                response_headers["X-Robots-Tag"] = "noindex, follow"
-            return HTMLResponse(location_html(doc, settings, build_dir=build_dir), headers=response_headers)
-        if len(parts) == 2 and all(SLUG.fullmatch(p) for p in parts) and parts[0] not in {"api", "admin", "services", "locations", "blog", "case-studies", "work"}:
-            legacy = await db.location_pages.find_one({"$or": [{"canonical": path}, {"canonical": path + "/"}, {"key": f"{parts[0]}::{parts[1]}"}]}, {"_id": 0})
+        if len(parts) == 2 and parts[0] in service_map and SLUG.fullmatch(parts[1]):
+            # One decision for this (service, place) pair: the page at its primary
+            # URL, a 301 from the other spelling or from an old NCR locality slug,
+            # or nothing. A database problem is a 503, never "not found"/"noindex".
+            try:
+                resolution = await resolve_location(db, path, service_map=service_map, city_map=city_map, fallback_content=fallback_content)
+                block = await block_for(resolution.path) if resolution.kind == "page" else None
+            except PyMongoError:
+                return unavailable()
+            if resolution.kind == "redirect":
+                return RedirectResponse(with_query(resolution.path, request), status_code=301, headers=redirect_headers)
+            if resolution.kind == "page":
+                if not resolution.indexable:
+                    response_headers["X-Robots-Tag"] = "noindex, follow"
+                return HTMLResponse(location_html(resolution.doc, settings, build_dir=build_dir, content_block=block), headers=response_headers)
+        elif len(parts) == 2 and all(SLUG.fullmatch(p) for p in parts) and parts[0] not in {"api", "admin", "services", "locations", "blog", "case-studies", "work"}:
+            # Saved pages from before the service catalog (their first segment is not a service).
+            try:
+                legacy = await db.location_pages.find_one({"$or": [{"canonical": path}, {"canonical": path + "/"}, {"key": f"{parts[0]}::{parts[1]}"}]}, {"_id": 0})
+            except PyMongoError:
+                return unavailable()
             if location_document_valid(legacy, path):
                 legacy["canonical"] = path
                 legacy = apply_index_policy(legacy, path)
                 if legacy.get("seo_noindex") or legacy.get("is_new_location") and legacy.get("seo_reviewed") is not True:
                     response_headers["X-Robots-Tag"] = "noindex, follow"
                 return HTMLResponse(location_html(legacy, settings, build_dir=build_dir), headers=response_headers)
-            # This separate catalog is consulted only after the original
-            # catalogs and an exact existing Mongo document have had priority.
-            if parts[0] in service_map:
-                from world_expansion import expansion_location, expansion_page_document
-                location = expansion_location(parts[1], parts[0])
-                if location:
-                    draft = expansion_page_document(service_map[parts[0]], location, path)
-                    response_headers['X-Robots-Tag'] = 'noindex, follow'
-                    return HTMLResponse(location_html(draft, settings, build_dir=build_dir), headers=response_headers)
         # Directory index files only, never a blanket SPA fallback for unknown URLs.
         candidate = (build_dir / path.lstrip("/") / "index.html").resolve()
         if path == "/": candidate = build_dir / "index.html"
         if candidate.is_relative_to(build_dir) and candidate.is_file():
-            if path == "/admin": response_headers["X-Robots-Tag"] = "noindex, nofollow"
-            elif settings.get("seo", {}).get("robots_index") is False: response_headers["X-Robots-Tag"] = "noindex, follow"
-            return FileResponse(candidate, headers=response_headers)
+            if path == "/admin":
+                response_headers["X-Robots-Tag"] = "noindex, nofollow"
+                return FileResponse(candidate, headers=response_headers)
+            if settings.get("seo", {}).get("robots_index") is False: response_headers["X-Robots-Tag"] = "noindex, follow"
+            # Prerendered pages carry the current settings and their page data, so
+            # the browser (and Googlebot's renderer) needs no API request.
+            page_data, block = {}, None
+            is_hub = len(parts) == 1 and parts[0] in service_map
+            try:
+                if is_hub or path in CONTENT_BLOCK_PAGES:
+                    block = await block_for(path)
+                if is_hub and case_cards is not None:
+                    page_data["caseCards"] = {"items": await case_cards()}
+            except PyMongoError:
+                page_data, block = {}, None  # the build-time page is still a complete page
+            document = candidate.read_text(encoding="utf-8")
+            return HTMLResponse(live_static_html(document, settings, path=path, data=page_data, content_block=block), headers=response_headers)
         asset = (build_dir / requested_path).resolve()
         # Original portfolio demos are real self-contained HTML tools. Serve
         # only this dedicated public directory; keep arbitrary HTML paths and
@@ -1006,7 +1263,8 @@ def build_public_router(*, db, get_settings, services, city_map, fallback_conten
         # matching service hub instead of a 404. Only paths that no route above
         # recognised reach this point, so existing pages are never affected.
         legacy_target = legacy_wordpress_target(path, legacy_services, city_map)
-        if legacy_target:
+        # Never answer a URL with a redirect to itself (a hub whose built page is missing).
+        if legacy_target and legacy_target != path:
             return RedirectResponse(legacy_target, status_code=301)
         return await missing(settings, path)
 

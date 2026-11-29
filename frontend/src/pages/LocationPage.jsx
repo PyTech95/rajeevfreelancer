@@ -1,9 +1,9 @@
 import ExpansionLocationPage from "@/pages/ExpansionLocationPage";
 import Link from "@/components/CanonicalLink";
-import { primaryServiceSlug } from "@/seo/serviceAliases";
-import { bootstrapData } from "@/seo/bootstrap";
+import { canonicalServicePath, primaryServiceSlug } from "@/seo/serviceAliases";
+import { bootstrapData, liveBootstrapData } from "@/seo/bootstrap";
 import { useEffect, useState } from "react";
-import { useParams } from "react-router-dom";
+import { Navigate, useLocation, useParams } from "react-router-dom";
 import { motion } from "framer-motion";
 import { ArrowUpRight, MapPin, Check, Plus, Minus, MessageCircle, Loader2 } from "lucide-react";
 import Seo from "@/components/Seo";
@@ -11,8 +11,10 @@ import { Reveal, MaskLines } from "@/components/Reveal";
 import ContactForm from "@/components/ContactForm";
 import LocalFacts from "@/components/LocalFacts";
 import NotFound from "@/pages/NotFound";
+import LoadError from "@/components/LoadError";
+import { ContentIntro, ContentSections, mergeFaqs } from "@/components/ContentBlock";
 import { api } from "@/lib/api";
-import { SERVICES, waLink } from "@/data/site";
+import { SERVICES, NCR_AREAS, waLink } from "@/data/site";
 import { localBusinessSchema, serviceSchema, faqSchema, breadcrumbSchema } from "@/lib/siteConfig";
 
 function Faq({ q, a, index }) {
@@ -47,32 +49,65 @@ function Skeleton() {
   );
 }
 
+// Services to offer next on a city page: app, software and AI first (SERVICES order).
+// Links come from the server's list of sibling pages, so each one is an existing
+// page at its primary URL; without that list the service hubs are offered instead.
+function relatedServices(data, serviceSlug) {
+  const current = primaryServiceSlug(serviceSlug);
+  const siblings = data.local_facts?.sibling_services || [];
+  return SERVICES.filter((s) => s.slug !== current).map((s) => {
+    const sibling = siblings.find((item) => primaryServiceSlug(item.slug) === s.slug);
+    return { slug: s.slug, label: s.navLabel || s.short, to: sibling ? sibling.path : `/${s.slug}`, local: Boolean(sibling) };
+  });
+}
+
 export default function LocationPage() {
   const { serviceSlug, locSlug } = useParams();
+  const routeLocation = useLocation();
+  const requested = `/${serviceSlug}/${locSlug}`;
+  // Every page has ONE address. A link to the other spelling of the service
+  // (or an old bookmark) is taken to it without loading anything twice.
+  const primary = canonicalServicePath(requested);
   const [data, setData] = useState(() => bootstrapData("locationPage") || null);
-  const [error, setError] = useState(false);
+  const [status, setStatus] = useState("ok"); // ok | missing | failed
+  const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
-    if (!bootstrapData("locationPage")) setData(null);
-    setError(false);
+    if (primary !== requested) return undefined;
+    setStatus("ok");
     window.scrollTo(0, 0);
+    // Opened directly: the server already put this page's data in the HTML.
+    // One request per page: no second request for the same data.
+    const delivered = liveBootstrapData("locationPage");
+    if (delivered) { setData(delivered); return undefined; }
+    if (!bootstrapData("locationPage")) setData(null);
+    let active = true;
     api.get(`/page/${serviceSlug}/${locSlug}`)
-      .then(({ data }) => setData(data))
-      .catch(() => setError(true));
-  }, [serviceSlug, locSlug]);
+      .then(({ data: page }) => { if (active) setData(page); })
+      // Only a real 404 is "not found". A timeout or server error must never
+      // turn an existing page into the noindex "nothing here" view.
+      .catch((error) => { if (active) setStatus(error?.response?.status === 404 ? "missing" : "failed"); });
+    return () => { active = false; };
+  }, [serviceSlug, locSlug, primary, requested, attempt]);
 
-  if (error) return <NotFound />;
-  if (!data) return <Skeleton />;
+  if (primary !== requested) return <Navigate to={`${primary}${routeLocation.search}${routeLocation.hash}`} replace />;
+  if (status === "missing") return <NotFound />;
+  if (!data) return status === "failed" ? <LoadError onRetry={() => setAttempt((n) => n + 1)} /> : <Skeleton />;
+  // The server may know a better address for this page (an old locality slug).
+  if (data.primary_path && data.primary_path !== requested) return <Navigate to={data.primary_path} replace />;
   if (data.new_world_expansion === true) return <ExpansionLocationPage data={data} serviceSlug={serviceSlug} locSlug={locSlug} />;
 
   const { content, location, service } = data;
-  const path = `/${serviceSlug}/${locSlug}`;
-  const related = SERVICES.filter((s) => s.slug !== primaryServiceSlug(serviceSlug)).slice(0, 4);
+  const path = requested;
+  const block = data.content_block || null;
+  const faqs = mergeFaqs(block, content.faqs);
+  const related = relatedServices(data, serviceSlug);
+  const inNcr = NCR_AREAS.some((area) => area.slug === locSlug);
 
   const jsonLd = [
     serviceSchema({ name: service.name, description: content.meta_description, path, city: location.city, areaType: location.location_type === "locality" ? "Place" : "City" }),
     localBusinessSchema({ city: location.city, country: location.country, path, name: content.h1 }),
-    faqSchema(content.faqs),
+    faqSchema(faqs),
     breadcrumbSchema([
       { name: "Home", path: "" },
       { name: service.name, path: `/${serviceSlug}` },
@@ -104,6 +139,9 @@ export default function LocationPage() {
           <a href={waLink(waText)} target="_blank" rel="noopener noreferrer" data-testid="loc-whatsapp-btn" className="inline-flex items-center gap-2 rounded-full border border-ink/20 px-7 py-3.5 font-medium hover:border-ink transition-colors"><MessageCircle className="h-4 w-4" /> Chat on WhatsApp</a>
         </div>
       </section>
+
+      {/* Admin-written introduction for this exact page */}
+      <ContentIntro block={block} />
 
       {/* WHY CHOOSE */}
       <section className="bg-white border-y border-line">
@@ -176,13 +214,16 @@ export default function LocationPage() {
       {/* LOCAL FACTS: distinct place data + onward links (same data as the server HTML) */}
       <LocalFacts facts={data.local_facts} serviceName={service.short || service.name} />
 
+      {/* Admin-written sections, above the FAQ */}
+      <ContentSections block={block} />
+
       {/* FAQ */}
       <section className="bg-white border-y border-line">
         <div className="mx-auto max-w-[1400px] px-5 md:px-10 py-20">
           <Reveal><p className="overline">/ FAQs</p></Reveal>
           <Reveal delay={0.05}><h2 className="mt-5 font-heading font-extrabold tracking-tighter text-3xl sm:text-4xl lg:text-5xl">{service.short || service.name} in {location.city} — answered.</h2></Reveal>
           <div className="mt-10 max-w-4xl">
-            {(content.faqs || []).map((f, i) => <Faq key={i} q={f.q} a={f.a} index={i} />)}
+            {faqs.map((f, i) => <Faq key={i} q={f.q} a={f.a} index={i} />)}
           </div>
         </div>
       </section>
@@ -194,12 +235,13 @@ export default function LocationPage() {
           <Reveal delay={0.05}><p className="mt-6 max-w-md text-ink/70 leading-relaxed">Share your brief and get a fixed-scope proposal, usually within the hour.</p></Reveal>
           <Reveal delay={0.1}>
             <div className="mt-8">
-              <p className="overline mb-3">Related services in {location.city}</p>
-              <div className="flex flex-wrap gap-2">
+              <p className="overline mb-3">Other services in {location.city}</p>
+              <div className="flex flex-wrap gap-2" data-testid="loc-other-services">
                 {related.map((r) => (
-                  <Link key={r.slug} to={`/${r.slug}/${locSlug}`} className="rounded-full border border-line px-4 py-1.5 text-sm hover:border-ink hover:bg-paper transition-colors">{r.short}</Link>
+                  <Link key={r.slug} to={r.to} className="rounded-full border border-line px-4 py-1.5 text-sm hover:border-ink hover:bg-paper transition-colors">{r.label}</Link>
                 ))}
               </div>
+              {inNcr && <Link to="/delhi-ncr" data-testid="loc-delhi-ncr" className="mt-4 inline-flex items-center gap-2 text-sm font-medium link-underline">All Delhi NCR services <ArrowUpRight className="h-4 w-4" /></Link>}
             </div>
           </Reveal>
           <Reveal delay={0.15}>

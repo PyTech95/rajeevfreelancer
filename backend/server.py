@@ -205,6 +205,17 @@ async def get_locations():
     return {"countries": _country_rows(), "total_cities": len(CITY_MAP)}
 
 
+@api_router.get("/locations/{country_slug}")
+async def get_country_places(country_slug: str, response: Response):
+    """One country's additional places. A country page opened directly carries
+    this list in its HTML; the browser app asks only after client-side navigation,
+    instead of downloading every country's list through /api/locations."""
+    if country_slug not in COUNTRIES:
+        raise HTTPException(status_code=404, detail="Country not found")
+    response.headers["Cache-Control"] = "public, max-age=3600"
+    return {"slug": country_slug, "more_places": _more_places_by_country().get(country_slug, [])}
+
+
 @api_router.get("/service/{service_slug}")
 async def get_service_hub(service_slug: str):
     service = SERVICE_MAP.get(service_slug)
@@ -376,9 +387,47 @@ def _with_local_facts(payload: dict, service_slug: str, loc_slug: str) -> dict:
     return payload
 
 
-@api_router.get("/page/{service_slug}/{loc_slug}")
 async def get_location_page(service_slug: str, loc_slug: str):
     return _with_local_facts(await _location_page_document(service_slug, loc_slug), service_slug, loc_slug)
+
+
+@api_router.get("/page/{service_slug}/{loc_slug}")
+async def location_page_api(service_slug: str, loc_slug: str, response: Response):
+    """Page payload for client-side navigation in the browser app.
+
+    A page opened directly (and every crawler request) already has this payload
+    embedded in its HTML, so this endpoint is no longer part of a normal page
+    load. It answers with the SAME decision as the HTML route: the document of
+    the pair's primary URL (`primary_path`), 404 for an unknown place, and 503,
+    never 404, when the database cannot be reached.
+    """
+    from location_resolver import resolve_location
+    from content_blocks import fetch_block
+    from pymongo.errors import PyMongoError
+    options = {"service_map": SERVICE_MAP, "city_map": CITY_MAP, "fallback_content": _page_content}
+    try:
+        resolution = await resolve_location(db, f"/{service_slug}/{loc_slug}".lower(), **options)
+        if resolution.kind == "redirect":
+            resolution = await resolve_location(db, resolution.path, follow_locality=False, **options)
+        if resolution.kind != "page":
+            raise HTTPException(status_code=404, detail="Page not found")
+        primary_service, primary_loc = resolution.path.strip("/").split("/")
+        if resolution.reason == "primary" and (resolution.stored or not resolution.twin_stored):
+            # The page's own record: the unchanged read path, including the
+            # first-visit insert for a pair that has never been saved at all.
+            payload = await get_location_page(primary_service, primary_loc)
+        else:
+            # The pair already has a saved record under the other spelling: serve
+            # the resolved document and never create a second record for it.
+            payload = _with_local_facts(dict(resolution.doc), primary_service, primary_loc)
+        block = await fetch_block(db, resolution.path)
+    except PyMongoError:
+        raise HTTPException(status_code=503, detail="Temporarily unavailable", headers={"Retry-After": "120"})
+    payload = {**payload, "primary_path": resolution.path}
+    if block:
+        payload["content_block"] = block
+    response.headers["Cache-Control"] = "public, max-age=300"
+    return payload
 
 
 async def _location_page_document(service_slug: str, loc_slug: str):
@@ -822,12 +871,13 @@ DEFAULT_SITE = {
     "social": {"linkedin": "", "twitter": "", "github": "", "instagram": "", "youtube": "", "facebook": ""},
     "business": {
         "logo": "https://rajeevfreelancer.com/assets/brand/rajeev-portrait.png",
-        # Checked against the public Google Business Profile listing on 2026-11-09
-        # (Maps CID 10332082874224753124): 5.0 stars from 13 reviews.
+        # Fallback only: the figures shown on the site are the ones saved in
+        # Admin → Site settings. Last checked against the public Google Business
+        # Profile listing (Maps CID 10332082874224753124) on 2026-11-29: 5.0 stars, 5 reviews.
         "rating": "5.0",
-        "reviews_count": "13",
+        "reviews_count": "5",
         "reviews_verified": True,
-        "reviews_checked_on": "2026-11-09",
+        "reviews_checked_on": "2026-11-29",
         "google_profile_url": "https://share.google/ddhGdf8R7JkjaWji3",
         "google_review_url": "https://g.page/r/CeQ5EOSh7mKPEBI/review",
         "google_place_cid": "10332082874224753124",
@@ -1529,14 +1579,38 @@ from world_expansion import build_router as build_world_expansion_router
 api_router.include_router(build_world_expansion_router(db=db, get_current_admin=get_current_admin))
 from portfolio import build_router as build_portfolio_router
 api_router.include_router(build_portfolio_router(db=db, get_current_admin=get_current_admin, ping_indexnow=ping_indexnow))
+from content_blocks import build_router as build_content_blocks_router, fetch_block as _fetch_content_block
+api_router.include_router(build_content_blocks_router(db=db, get_current_admin=get_current_admin, service_map=SERVICE_MAP,
+                                                      city_map=CITY_MAP, fallback_content=_page_content))
 app.include_router(api_router)
 app.include_router(build_indexnow_router(service=indexnow_service, get_current_admin=get_current_admin))
 
 # Must be registered after the JSON API. Unknown public URLs return a real HTML
 # 404; existing directory/index.html files are served before any app fallback.
 from public_seo import build_public_router
+
+
+async def _page_content_block(path: str):
+    return await _fetch_content_block(db, path)
+
+
+_CASE_CARD_FIELDS = {"_id": 0, "slug": 1, "title": 1, "cover": 1, "tag": 1, "metric": 1, "metricLabel": 1, "services": 1, "category": 1}
+
+
+async def _case_cards():
+    """Lean published case-study cards embedded in the service hub pages."""
+    return await db.case_studies.find({"published": True}, _CASE_CARD_FIELDS).sort([("order", 1), ("created_at", 1)]).to_list(200)
+
+
 app.include_router(build_public_router(db=db, get_settings=_get_site_settings,
-    services=PUBLIC_SERVICES, city_map=CITY_MAP, fallback_content=_page_content))
+    services=PUBLIC_SERVICES, city_map=CITY_MAP, fallback_content=_page_content,
+    content_blocks=_page_content_block, case_cards=_case_cards,
+    sitemap_cache_seconds=float(os.environ.get("SITEMAP_CACHE_SECONDS", "300"))))
+
+# Compress HTML and JSON at the application as well, so pages are small on the
+# wire even when the proxy in front is not configured to compress them.
+from starlette.middleware.gzip import GZipMiddleware
+app.add_middleware(GZipMiddleware, minimum_size=1024)
 
 app.add_middleware(
     CORSMiddleware,
@@ -1552,6 +1626,15 @@ async def startup():
     await db.users.create_index("email", unique=True)
     await db.leads.create_index("created_at")
     await db.location_pages.create_index("key", unique=True)
+    # Every page lookup matches on key OR canonical; both must be indexed
+    # (the canonical index was previously created only by the bulk publication
+    # job, with this same definition). These two are speed and safety helpers:
+    # a problem creating one must never keep the site from starting.
+    for collection, field, options in ((db.location_pages, "canonical", {}), (db.content_blocks, "path", {"unique": True})):
+        try:
+            await collection.create_index(field, **options)
+        except Exception as error:  # e.g. an index with other options already exists
+            logger.warning(f"index {field} not created: {type(error).__name__}")
     admin_email = os.environ["ADMIN_EMAIL"].lower()
     admin_password = os.environ["ADMIN_PASSWORD"]
     existing = await db.users.find_one({"email": admin_email})

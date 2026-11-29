@@ -1,19 +1,15 @@
 import Link from "@/components/CanonicalLink";
 import CATALOG from "@/seo/catalog.json";
-import { useEffect, useState } from "react";
 
 import { MapPin, Loader2 } from "lucide-react";
 import Seo from "@/components/Seo";
 import { Reveal, MaskLines } from "@/components/Reveal";
-import { api } from "@/lib/api";
 
 export default function LocationsIndex() {
-  const [countries, setCountries] = useState(CATALOG.countries);
-  const [total, setTotal] = useState(CATALOG.total_cities);
-
-  useEffect(() => {
-    api.get("/locations").then(({ data }) => { setCountries(data.countries); setTotal(data.total_cities); }).catch(() => {});
-  }, []);
+  // The country list is the bundled catalog (the same data /api/locations
+  // returned), so this page needs no API request.
+  const countries = CATALOG.countries;
+  const total = CATALOG.total_cities;
 
   const byRegion = {};
   (countries || []).forEach((c) => { (byRegion[c.region] = byRegion[c.region] || []).push(c); });

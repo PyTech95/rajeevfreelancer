@@ -9,7 +9,7 @@ import GoogleReviews from "@/components/GoogleReviews";
 import { api } from "@/lib/api";
 import { CONTACT, waLink } from "@/data/site";
 import { faqSchema, localBusinessSchema } from "@/lib/siteConfig";
-import { bootstrapData } from "@/seo/bootstrap";
+import { bootstrapData, liveBootstrapData } from "@/seo/bootstrap";
 import HOME_PORTFOLIO from "@/seo/home-portfolio.json";
 
 const PORTRAIT = "/assets/brand/rajeev-portrait.png";
@@ -38,6 +38,9 @@ const PROCESS = [
 export default function Home() {
   const [portfolio, setPortfolio] = useState(() => bootstrapData("homePortfolio") || HOME_PORTFOLIO);
   useEffect(() => {
+    // Opened directly: the server placed the current project list in the page.
+    const delivered = liveBootstrapData("homePortfolio");
+    if (Array.isArray(delivered?.items)) { setPortfolio(delivered); return undefined; }
     const controller = new AbortController();
     api.get("/portfolio", { params: { page: 1, page_size: 6 }, signal: controller.signal })
       .then(({ data }) => { if (Array.isArray(data.items)) setPortfolio(data); })
