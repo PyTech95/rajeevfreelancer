@@ -111,6 +111,7 @@ log "Now at $(git rev-parse --short HEAD): $(git log -1 --pretty=%s)"
 log "backend: requirements + tests"
 "$PY" -m pip install -q -r backend/requirements.txt
 if [[ "$SKIP_TESTS" != "1" ]]; then
+  "$PY" -m pip install -q -r backend/requirements-dev.txt
   (cd backend && "$PY" -m pytest -q -p no:cacheprovider tests/) || fail "backend tests failed; nothing was restarted."
 fi
 

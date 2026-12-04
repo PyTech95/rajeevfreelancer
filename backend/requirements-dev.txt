@@ -1,0 +1,3 @@
+# Test-only packages (not needed to run the site). Installed by deploy/deploy.sh and CI before pytest.
+-r requirements.txt
+beautifulsoup4>=4.12
