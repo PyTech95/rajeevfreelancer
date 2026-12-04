@@ -14,8 +14,9 @@ from functools import lru_cache
 from pathlib import Path
 from urllib.parse import urlsplit, quote, urlencode
 from xml.sax.saxutils import escape as xml_escape
-from live_service_catalog import (canonical_service_path, LIVE_SERVICES, PREFERRED_SERVICE_SLUGS, PRIORITY_SERVICE_SLUGS,
-                                  SERVICE_NAV_LABELS, SERVICE_ORDER)
+from new_market_content import ncr_parent_city
+from live_service_catalog import (canonical_service_path, live_service_slug, service_rank, LIVE_SERVICES, PREFERRED_SERVICE_SLUGS,
+                                  PRIORITY_SERVICE_SLUGS, SERVICE_NAV_LABELS, SERVICE_ORDER)
 from gsc_route_policy import ROUTE_STATUS, LEGACY_REDIRECTS, apply_index_policy, location_for_path, status_for_path
 from ai_discovery import robots_text
 from sitemap_shards import render_sitemap_files, render_grouped_sitemap_files
@@ -343,6 +344,30 @@ def priority_links_html(heading: str = "App, software and AI projects in Delhi N
     return f'<section class="rf-priority-links" aria-label="Services"><h2>{esc(heading)}</h2><ul>{items}</ul></section>'
 
 
+# ---- Organization / Person entity facts (kept identical in frontend/src/lib/siteConfig.js) ----
+# Service-area business based in Gurugram, serving Delhi NCR in person and clients worldwide.
+ENTITY_AREA_SERVED = [{"@type": "City", "name": name} for name in ("Delhi", "Gurugram", "Noida", "Greater Noida", "Faridabad", "Ghaziabad")] + ["Worldwide"]
+ENTITY_ADDRESS = {"@type": "PostalAddress", "addressLocality": "Gurugram", "addressRegion": "Haryana", "addressCountry": "IN"}
+PERSON_JOB_TITLE = "Senior Freelance Engineer & AI / Digital Marketing Consultant"
+PERSON_KNOWS_ABOUT = ["Mobile App Development", "Android and iOS Apps", "Custom Software Development", "CRM Development", "Web Development",
+                      "Search Engine Optimization", "Generative Engine Optimization", "AI Automation", "Digital Marketing", "Google Ads",
+                      "WhatsApp Marketing", "React", "Python"]
+
+
+def entity_person_name(business: dict) -> str:
+    """The founder's name as stored, without stray whitespace (the admin field once held 'Rajeev ')."""
+    name = " ".join(str(business.get("founder_name") or "").split())
+    return name or "Rajeev Kumar"
+
+
+def entity_profile_links(business: dict) -> list:
+    """Directory and profile URLs recorded in Site settings → business.profile_links (one per line or a list)."""
+    raw = business.get("profile_links") or []
+    if isinstance(raw, str):
+        raw = raw.replace(",", "\n").split("\n")
+    return [str(v).strip() for v in raw if str(v).strip().startswith("http")]
+
+
 def html_document(*, settings: dict, path: str, title: str, description: str, body: str,
                   data: dict | None = None, schema: list | None = None,
                   index: bool = True, article: bool = False, heading: str | None = None, page_image: str | None = None, canonical_override: str | None = None, build_dir: Path = BUILD_DIR,
@@ -377,11 +402,15 @@ def html_document(*, settings: dict, path: str, title: str, description: str, bo
     else:
         crumbs = '<nav aria-label="Breadcrumb"><a href="/">Home</a> / ' + esc(title) + '</nav>'
         crumb_items = [{"@type": "ListItem", "position": 1, "name": "Home", "item": base + "/"}, {"@type": "ListItem", "position": 2, "name": title, "item": url}]
-    entity = {"@type": "Organization", "@id": base + "/#organization", "name": name, "url": base + "/", "telephone": contact.get("phone", ""), "email": contact.get("email", "")}
+    entity = {"@type": "Organization", "@id": base + "/#organization", "name": name, "url": base + "/", "telephone": contact.get("phone", ""), "email": contact.get("email", ""),
+              "areaServed": ENTITY_AREA_SERVED, "address": ENTITY_ADDRESS}
     socials = settings.get("social") if isinstance(settings.get("social"), dict) else {}
-    same_as = [public_asset(v, base) for v in [*socials.values(), business.get("google_profile_url")]]
-    if any(same_as): entity["sameAs"] = [v for v in same_as if v]
-    person = {"@type": "Person", "@id": base + "/#rajeev", "name": business.get("founder_name") or "Rajeev Kumar", "url": base + "/about", "worksFor": {"@id": base + "/#organization"}}
+    same_as = [public_asset(v, base) for v in [*socials.values(), business.get("google_profile_url"), business.get("google_maps_url"), *entity_profile_links(business)]]
+    same_as = list(dict.fromkeys(v for v in same_as if v))
+    if same_as: entity["sameAs"] = same_as
+    person = {"@type": "Person", "@id": base + "/#rajeev", "name": entity_person_name(business), "url": base + "/about", "worksFor": {"@id": base + "/#organization"},
+              "jobTitle": PERSON_JOB_TITLE, "knowsAbout": PERSON_KNOWS_ABOUT, "address": ENTITY_ADDRESS}
+    if same_as: person["sameAs"] = [v for v in same_as if v != public_asset(business.get("google_profile_url"), base)]
     nodes = [entity, person, {"@type": "WebSite", "@id": base + "/#website", "name": name, "url": base + "/", "publisher": {"@id": base + "/#organization"}}, {"@type": "WebPage", "@id": url + "#webpage", "url": url, "name": title, "description": description, "isPartOf": {"@id": base + "/#website"}}, {"@type": "BreadcrumbList", "itemListElement": crumb_items}] + (schema or [])
     public_settings = {k: v for k, v in settings.items() if k in {"seo", "contact", "social", "business", "tracking", "marketing"}}
     # "live": settings and page data were read from the database for this very
@@ -709,11 +738,11 @@ def location_html(doc: dict, settings: dict, *, build_dir: Path = BUILD_DIR, con
         doc["local_facts"] = facts
         body += local_facts_html(facts)
     if doc.get("is_new_location"):
-        if location.get("local_context"):
-            body += '<h2>Location and delivery planning</h2><p>' + esc(location["local_context"]) + '</p>'
-        body += '<ul>' + ''.join('<li>' + esc(note) + '</li>' for note in location.get("planning_notes", [])) + '</ul>'
+        # The catalog's planning notes are reviewer guidance ("confirm the
+        # client's actual address…", "do not infer a local office…") and never
+        # print; the page copy already carries the public local context.
         source = public_asset(location.get("source_url"), canonical_origin(settings))
-        if source:
+        if source and ncr_parent_city(location) is None:
             body += '<p>Location reference: <a href="' + esc(source) + '">geographic source</a>.</p>'
     body += content_block_sections_html(block)
     # Page-specific questions written in the admin come first.
@@ -1039,11 +1068,23 @@ def build_public_router(*, db, get_settings, services, city_map, fallback_conten
         for label, path in [("About", "/about"), ("Services", "/services"), ("Contact", "/contact"), ("Insights", "/blog"), ("Locations", "/locations")]:
             lines.append(f"- [{label}]({base}{path})")
         guides = {}
-        for service in services:
+        for service in sorted(services, key=lambda item: service_rank(item["slug"])):
             path = canonical_service_path('/' + service['slug'])
             if not status_for_path(path).get('noindex'):
                 guides[path] = service
-        lines += ["", "## Service guides"] + [f"- [{service['name']}]({base}{path})" for path, service in guides.items()]
+        priority = {path: service for path, service in guides.items() if live_service_slug(service["slug"]) in PRIORITY_SERVICE_SLUGS}
+        others = {path: service for path, service in guides.items() if path not in priority}
+        lines += ["", "## App, software and AI automation (priority services)"] + [f"- [{service['name']}]({base}{path})" for path, service in priority.items()]
+        lines += ["", "## Delhi NCR", f"- [Freelancer for Delhi, Gurugram, Noida, Faridabad and Ghaziabad]({base}/delhi-ncr)"]
+        for place, label in (("gurgaon-india", "Gurugram"), ("delhi-india", "Delhi"), ("noida-india", "Noida")):
+            for slug in PRIORITY_SERVICE_SLUGS[:2]:
+                page = canonical_service_path(f"/{slug}/{place}")
+                lines.append(f"- [{SERVICE_NAV_LABELS.get(slug, slug)} in {label}]({base}{page})")
+        lines += ["", "## Other service guides"] + [f"- [{service['name']}]({base}{path})" for path, service in others.items()]
+        posts = await db.blog_posts.find({"published": True}, {"_id": 0, "slug": 1, "title": 1}).sort("created_at", -1).to_list(12)
+        ncr_posts = [post for post in posts if SLUG.fullmatch(str(post.get("slug", ""))) and re.search(r"delhi|gurgaon|gurugram|noida|ncr|india", str(post.get("slug", "")) + " " + str(post.get("title", "")), re.I)]
+        if ncr_posts:
+            lines += ["", "## Delhi NCR guides (blog)"] + [f"- [{post.get('title', 'Insight')}]({base}/blog/{post['slug']})" for post in ncr_posts[:6]]
         lines += ["", "## Discovery", f"- [Canonical public URLs]({base}/sitemap.xml)", f"- [Published insights feed]({base}/feed.xml)"]
         lines += ["", "This file is an optional navigation aid. It does not certify expertise, client results, Google Business verification or AI visibility.", ""]
         return Response("\n".join(lines), media_type="text/plain", headers=headers)

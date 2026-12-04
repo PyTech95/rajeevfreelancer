@@ -174,11 +174,10 @@ export default function LocationPage() {
       </section>
 
       {/* PROCESS */}
-      {data.is_new_location && location.planning_notes?.length > 0 && <section className="mx-auto max-w-[1400px] px-5 md:px-10 pb-20">
-        <h2 className="font-heading text-2xl font-bold">Location and delivery planning</h2>
-        <ul className="mt-5 list-disc space-y-3 pl-5 text-ink/70">{location.planning_notes.map((note) => <li key={note}>{note}</li>)}</ul>
-        <p className="mt-5 text-sm text-ink/60">This is remote service coverage from India, rather than an office address in {location.city}. <Link className="underline" to={`/locations/${location.country_slug}`}>Browse {location.country}</Link>.</p>
-        {location.source_url && /^https:\/\//.test(location.source_url) && <p className="mt-3 text-xs text-ink/50">Geographic reference: <a className="underline" href={location.source_url} target="_blank" rel="noopener noreferrer">source directory</a>.</p>}
+      {/* The catalog's planning notes are reviewer guidance and never print; the page copy carries the public local context. */}
+      {data.is_new_location && location.country_slug !== "india" && location.source_url && /^https:\/\//.test(location.source_url) && <section className="mx-auto max-w-[1400px] px-5 md:px-10 pb-20">
+        <p className="text-sm text-ink/60">This is remote service coverage from India, rather than an office address in {location.city}. <Link className="underline" to={`/locations/${location.country_slug}`}>Browse {location.country}</Link>.</p>
+        <p className="mt-3 text-xs text-ink/50">Geographic reference: <a className="underline" href={location.source_url} target="_blank" rel="noopener noreferrer">source directory</a>.</p>
       </section>}
       <section className="bg-ink text-white">
         <div className="mx-auto max-w-[1400px] px-5 md:px-10 py-20">

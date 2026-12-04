@@ -944,6 +944,8 @@ async def _get_site_settings() -> dict:
     merged["seo"]["og_image"] = _brand_image(merged["seo"].get("og_image"), DEFAULT_SITE["seo"]["og_image"])
     merged["business"]["logo"] = _brand_image(merged["business"].get("logo"), DEFAULT_SITE["business"]["logo"])
     merged["business"] = google_profile_business(merged["business"], DEFAULT_SITE["business"], (doc or {}).get("business") or {})
+    # The admin field once held "Rajeev " (trailing space), which went into every Person node and byline.
+    merged["business"]["founder_name"] = " ".join(str(merged["business"].get("founder_name") or "").split()) or DEFAULT_SITE["business"]["founder_name"]
     return merged
 
 

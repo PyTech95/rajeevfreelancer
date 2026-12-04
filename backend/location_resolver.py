@@ -15,6 +15,11 @@ never disagree again:
   …/sector-62-noida) is redirected to the matching <locality>-india page when
   that page exists, otherwise to the page of its city. Existing pages are never
   redirected and every other unknown URL stays a real 404.
+* An old locality page that is still an unreviewed draft (noindex) while the
+  newer <locality>-india page of the same service is published (…/dwarka-delhi
+  → …/dwarka-india) answers 301 to that page: one page per place, and the
+  noindex draft stops being crawled. A reviewed (indexable) locality page is
+  never redirected.
 
 Reading never writes to MongoDB.
 """
@@ -41,6 +46,15 @@ NCR_SPECIAL_LOCALITIES = {
 }
 _NCR_LOCALITY = re.compile(r"(?P<locality>[a-z0-9]+(?:-[a-z0-9]+)*)-(?P<city>" + "|".join(NCR_CITY_PLACES) + r")")
 _PLACE_SLUG = re.compile(r"^[^\W_]+(?:-[^\W_]+)*$", re.UNICODE)
+
+
+def ncr_locality_india_place(loc_slug: str) -> str | None:
+    """'dwarka-india' for 'dwarka-delhi'; None for slugs that are not an old locality address."""
+    loc_slug = str(loc_slug or "").lower()
+    match = _NCR_LOCALITY.fullmatch(loc_slug)
+    if not match or loc_slug in NCR_SPECIAL_LOCALITIES:
+        return None
+    return f"{match['locality']}-india"
 
 
 def ncr_locality_candidates(loc_slug: str) -> list:
@@ -136,6 +150,16 @@ def _candidate(path, stored, *, service_map, city_map) -> Candidate | None:
     return None
 
 
+# Catalog fields written for reviewers, never for visitors or the page payload.
+INTERNAL_LOCATION_FIELDS = ("planning_notes", "route_evidence", "geography_source_scope", "local_context")
+
+
+def public_location(location: dict | None) -> dict | None:
+    if not isinstance(location, dict):
+        return location
+    return {key: value for key, value in location.items() if key not in INTERNAL_LOCATION_FIELDS}
+
+
 def _document(candidate: Candidate, path: str, fallback_content) -> dict:
     """The renderable document of a candidate, addressed at `path`."""
     if candidate.draft is not None:
@@ -147,6 +171,7 @@ def _document(candidate: Candidate, path: str, fallback_content) -> dict:
                "content": fallback_content(candidate.service, candidate.location), **candidate.flags}
     doc["canonical"] = path
     doc.pop("_id", None)
+    doc["location"] = public_location(doc.get("location"))
     return doc
 
 
@@ -190,8 +215,30 @@ async def resolve_location(db, path: str, *, service_map: dict, city_map: dict, 
         chosen, reason = other, "adopted-twin"
     else:
         chosen, reason = (own, "primary") if own is not None else (other, "adopted-twin")
+        # An unreviewed old locality draft whose newer <locality>-india page is
+        # published: send the visitor (and Googlebot) to the real page.
+        if follow_locality and _is_old_locality(chosen):
+            newer = await _published_india_page(db, service_slug, loc_slug, service_map=service_map, city_map=city_map, fallback_content=fallback_content)
+            if newer:
+                return Resolution("redirect", newer, reason="ncr-locality-newer-page")
     return Resolution("page", primary, _document(chosen, primary, fallback_content), chosen.indexable, reason, stored=chosen.stored is not None,
                       twin_stored=other is not None and other.stored is not None)
+
+
+def _is_old_locality(candidate: Candidate) -> bool:
+    location = candidate.location or (candidate.stored or {}).get("location") or {}
+    return str(location.get("location_type") or "") == "locality" and ncr_locality_india_place(location.get("loc_slug") or "") is not None
+
+
+async def _published_india_page(db, service_slug, loc_slug, *, service_map, city_map, fallback_content) -> str | None:
+    place = ncr_locality_india_place(loc_slug)
+    if not place:
+        return None
+    target = canonical_service_path(f"/{live_service_slug(service_slug)}/{place}")
+    if _split(target)[0] not in service_map:
+        target = f"/{service_slug}/{place}"
+    resolved = await resolve_location(db, target, service_map=service_map, city_map=city_map, fallback_content=fallback_content, follow_locality=False)
+    return resolved.path if resolved.kind == "page" and resolved.indexable else None
 
 
 async def _locality_redirect(db, service_slug, loc_slug, *, service_map, city_map, fallback_content) -> str | None:
