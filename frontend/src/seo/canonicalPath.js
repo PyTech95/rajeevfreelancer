@@ -1,43 +1,67 @@
-// Search Console evidence can keep an exact established URL preferred over
-// the production service-prefix default. HTTP and rendering paths are untouched.
+// THE primary-URL rule for service hubs and service/place pages, in the browser.
+// It is the same rule as backend/live_service_catalog.py canonical_service_path():
+// every link (CanonicalLink), canonical tag and schema URL goes through it, and
+// the server redirects the other spelling of each page to the URL returned here.
+//
+//   1. Exact Search Console evidence wins, whichever spelling it was recorded for.
+//   2. Legacy NCR locality slugs keep the source spelling (/freelance-…), the
+//      only one Google has seen for them.
+//   3. Everything else uses the live spelling (/freelancer-…).
+//
+// scripts/test-primary-urls.mjs proves both implementations agree.
 import LIVE_SERVICES from "./live-services.json";
 import PATH_MAP from "./canonical-path-map.json";
-const preferred = new Map(LIVE_SERVICES.map(service => [service.primarySlug, service.slug]));
+
+const liveBySource = new Map(LIVE_SERVICES.filter(service => service.primarySlug).map(service => [service.primarySlug, service.slug]));
+const sourceByLive = new Map([...liveBySource].map(([source, live]) => [live, source]));
 const exactPreferences = PATH_MAP.preferences || {};
-const blockedFallbackTargets = new Set(PATH_MAP.blockedFallbackTargets || []);
 const eligibleDefaultLocationSlugs = new Set(PATH_MAP.eligibleDefaultLocationSlugs || []);
-function exactPreference(pathname) {
-  const key = pathname.length > 1 ? pathname.replace(/\/+$/, "") : pathname;
-  let decoded = key;
-  try { decoded = decodeURI(key); } catch { /* retain the literal path */ }
-  const value = exactPreferences[key] || exactPreferences[decoded];
+// Old locality URLs: the blocked live-spelling counterparts whose place is outside the base catalog.
+const legacyLocalitySlugs = new Set(
+  (PATH_MAP.blockedFallbackTargets || [])
+    .map(target => target.replace(/^\/+|\/+$/g, "").split("/"))
+    .filter(parts => parts.length === 2 && sourceByLive.has(parts[0]) && !eligibleDefaultLocationSlugs.has(parts[1]))
+    .map(parts => parts[1]),
+);
+
+function pathKey(path) {
+  let text = String(path == null ? "/" : path).split(/[?#]/)[0];
+  try { text = decodeURI(text); } catch { /* keep the literal path */ }
+  const trimmed = text.replace(/^\/+|\/+$/g, "");
+  return trimmed ? `/${trimmed}` : "/";
+}
+
+function exactPreference(key) {
+  const value = exactPreferences[key];
   return typeof value === "string" && value.startsWith("/") && !value.startsWith("//") ? value : undefined;
 }
-export function canonicalServicePath(path = "/") {
-  const clean = String(path).split(/[?#]/)[0] || "/";
-  const rooted = clean.startsWith("/") ? clean : `/${clean}`;
-  const selected = exactPreference(rooted);
-  if (selected) return selected;
-  const parts = rooted.split("/");
-  if (preferred.has(parts[1])) {
-    const locationParts = parts.slice(2).filter(Boolean);
-    if (locationParts.length) {
-      let slug = locationParts[0];
-      try { slug = decodeURI(slug); } catch { /* retain literal slug */ }
-      // Only the established base catalog can use a generic prefix migration.
-      // New, historical-alias and unknown DB paths keep themselves preferred
-      // unless the exact Search Console evidence above selected a counterpart.
-      if (locationParts.length !== 1 || !eligibleDefaultLocationSlugs.has(slug)) return rooted;
-    }
-    parts[1] = preferred.get(parts[1]);
-  }
-  const fallback = parts.join("/");
-  const target = exactPreference(fallback) || fallback;
-  const targetKey = target.length > 1 ? target.replace(/\/+$/, "") : target;
-  let decodedTarget = targetKey;
-  try { decodedTarget = decodeURI(targetKey); } catch { /* retain literal target */ }
-  // A known noindex page cannot become the canonical target of an otherwise
-  // indexable existing path merely through the default service-prefix rule.
-  if (blockedFallbackTargets.has(targetKey) || blockedFallbackTargets.has(decodedTarget)) return rooted;
-  return target;
+
+// The same hub or service/place page under the other spelling, or null.
+export function twinServicePath(path = "/") {
+  const parts = pathKey(path).slice(1).split("/");
+  const other = liveBySource.get(parts[0]) || sourceByLive.get(parts[0]);
+  if (!other || parts.length > 2) return null;
+  return `/${other}${parts.length === 2 ? `/${parts[1]}` : ""}`;
 }
+
+export function canonicalServicePath(path = "/") {
+  const key = pathKey(path);
+  const selected = exactPreference(key);
+  if (selected) return selected;
+  const twin = twinServicePath(key);
+  if (!twin) {
+    // Not a service hub or service/place page: the path is returned as given.
+    const clean = String(path == null ? "/" : path).split(/[?#]/)[0] || "/";
+    return clean.startsWith("/") ? clean : `/${clean}`;
+  }
+  const evidenced = exactPreference(twin);
+  if (evidenced) return evidenced;
+  const parts = key.slice(1).split("/");
+  const [live, source] = sourceByLive.has(parts[0]) ? [key, twin] : [twin, key];
+  if (parts.length === 2 && legacyLocalitySlugs.has(parts[1])) return source;
+  return live;
+}
+
+// Primary URL of the page for one service (either spelling) and one place.
+export const primaryLocationPath = (serviceSlug, locSlug) => canonicalServicePath(`/${serviceSlug}/${locSlug}`);
+export const isPrimaryPath = (path) => canonicalServicePath(path) === pathKey(path);

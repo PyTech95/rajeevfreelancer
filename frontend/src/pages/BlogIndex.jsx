@@ -1,5 +1,5 @@
 import Link from "@/components/CanonicalLink";
-import { bootstrapData } from "@/seo/bootstrap";
+import { bootstrapData, liveBootstrapData } from "@/seo/bootstrap";
 import { useEffect, useState } from "react";
 
 import { ArrowUpRight, Loader2 } from "lucide-react";
@@ -12,7 +12,10 @@ export default function BlogIndex() {
   const [cat, setCat] = useState("");
 
   useEffect(() => {
-    api.get("/blog").then(({ data }) => setData(data)).catch(() => setData({ posts: [], categories: [] }));
+    // Opened directly: the published posts arrived with the HTML.
+    const delivered = liveBootstrapData("blogIndex");
+    if (delivered) { setData(delivered); return; }
+    api.get("/blog").then(({ data }) => setData(data)).catch(() => setData((current) => current || { posts: [], categories: [] }));
   }, []);
 
   const posts = data?.posts?.filter((p) => !cat || p.category === cat) || [];

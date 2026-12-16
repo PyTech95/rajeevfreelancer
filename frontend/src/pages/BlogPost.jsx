@@ -1,41 +1,39 @@
 import Link from "@/components/CanonicalLink";
-import { bootstrapData } from "@/seo/bootstrap";
+import { bootstrapData, liveBootstrapData } from "@/seo/bootstrap";
 import { useEffect, useState } from "react";
 import { useParams } from "react-router-dom";
 import { ArrowUpRight, ArrowLeft, Loader2, CalendarDays, RefreshCw } from "lucide-react";
-import ReactMarkdown from "react-markdown";
-import remarkGfm from "remark-gfm";
+import Markdown from "@/components/Markdown";
 import Seo from "@/components/Seo";
 import { Reveal } from "@/components/Reveal";
 import NotFound from "@/pages/NotFound";
+import LoadError from "@/components/LoadError";
 import { api } from "@/lib/api";
+import { PRIORITY_SERVICES } from "@/data/site";
 import { canonicalBase, getSiteConfig, breadcrumbSchema, faqSchema } from "@/lib/siteConfig";
-
-const MD = {
-  h2: (p) => <h2 className="mt-12 font-heading text-2xl md:text-3xl font-bold tracking-tight text-ink" {...p} />,
-  h3: (p) => <h3 className="mt-8 font-heading text-xl font-bold tracking-tight text-ink" {...p} />,
-  h4: (p) => <h4 className="mt-6 font-heading text-lg font-bold text-ink" {...p} />,
-  p: (p) => <p className="leading-relaxed" {...p} />,
-  ul: (p) => <ul className="list-disc pl-6 space-y-2" {...p} />,
-  ol: (p) => <ol className="list-decimal pl-6 space-y-2" {...p} />,
-  a: ({ href = "", ...rest }) => href.startsWith("/") ? <Link to={href} className="text-brand underline underline-offset-4 hover:text-ink" {...rest} /> : <a href={href} rel="noopener noreferrer" className="text-brand underline underline-offset-4 hover:text-ink" {...rest} />,
-  strong: (p) => <strong className="font-semibold text-ink" {...p} />,
-  blockquote: (p) => <blockquote className="border-l-4 border-brand/40 pl-5 italic text-ink/70" {...p} />,
-  img: () => null,
-};
 
 export default function BlogPost() {
   const { slug } = useParams();
   const [data, setData] = useState(() => bootstrapData("blogPost") || null);
-  const [error, setError] = useState(false);
+  const [status, setStatus] = useState("ok"); // ok | missing | failed
+  const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
-    if (!bootstrapData("blogPost")) setData(null); setError(false); window.scrollTo(0, 0);
-    api.get(`/blog/${slug}`).then(({ data }) => setData(data)).catch(() => setError(true));
-  }, [slug]);
+    setStatus("ok"); window.scrollTo(0, 0);
+    // Opened directly: the article (and its related posts) arrived with the HTML.
+    const delivered = liveBootstrapData("blogPost");
+    if (delivered?.post?.slug === slug) { setData(delivered); return undefined; }
+    if (!bootstrapData("blogPost")) setData(null);
+    let active = true;
+    api.get(`/blog/${slug}`)
+      .then(({ data: post }) => { if (active) setData(post); })
+      // Only a real 404 is "not found"; a failed request must not show the noindex view.
+      .catch((error) => { if (active) setStatus(error?.response?.status === 404 ? "missing" : "failed"); });
+    return () => { active = false; };
+  }, [slug, attempt]);
 
-  if (error) return <NotFound />;
-  if (!data) return <div className="pt-40 pb-32 flex justify-center"><Loader2 className="h-6 w-6 animate-spin text-brand" /></div>;
+  if (status === "missing") return <NotFound />;
+  if (!data) return status === "failed" ? <LoadError onRetry={() => setAttempt((n) => n + 1)} what="this article" /> : <div className="pt-40 pb-32 flex justify-center"><Loader2 className="h-6 w-6 animate-spin text-brand" /></div>;
 
   const { post, related } = data;
   const cfg = getSiteConfig();
@@ -96,7 +94,7 @@ export default function BlogPost() {
         <p className="mt-5 text-lg text-ink/70 leading-relaxed">{post.excerpt}</p>
         {coverUrl && <img src={coverUrl} srcSet={post.cover_srcset ? post.cover_srcset.split(", ").map((s) => `${process.env.REACT_APP_BACKEND_URL}${s}`).join(", ") : undefined} sizes="(max-width: 768px) 100vw, 768px" alt={seo.image_alt || post.cover_alt || post.title} width="1200" height="675" decoding="async" fetchPriority="high" className="mt-8 w-full rounded-2xl border border-line object-cover aspect-[16/9]" />}
         <div className="mt-10 space-y-5 text-lg text-ink/80 leading-relaxed" data-testid="blog-body">
-          {bodyMd ? <ReactMarkdown remarkPlugins={[remarkGfm]} components={MD} skipHtml>{bodyMd}</ReactMarkdown> : (post.body || []).map((p, i) => <p key={i}>{p}</p>)}
+          {bodyMd ? <Markdown>{bodyMd}</Markdown> : (post.body || []).map((p, i) => <p key={i}>{p}</p>)}
         </div>
         {faqs.length > 0 && (
           <section className="mt-12" data-testid="blog-faqs">
@@ -111,7 +109,15 @@ export default function BlogPost() {
             {post.tags.map((t) => <span key={t} className="rounded-full border border-line px-3 py-1 text-xs font-mono text-muted-foreground">#{t}</span>)}
           </div>
         )}
-        <div className="mt-12 rounded-2xl border border-line bg-paper p-8 text-center">
+        {/* Every article hands the reader on to the priority services and the Delhi NCR page. */}
+        <nav aria-label="Services" data-testid="blog-priority-links" className="mt-12 rounded-2xl border border-line bg-white p-6 md:p-8">
+          <p className="font-heading text-xl font-bold tracking-tight">App, software and AI projects in Delhi NCR</p>
+          <ul className="mt-4 flex flex-wrap gap-x-6 gap-y-2 text-base">
+            {PRIORITY_SERVICES.map((s) => <li key={s.slug}><Link to={`/${s.slug}`} className="text-brand underline underline-offset-4 hover:text-ink">{s.navLabel}</Link></li>)}
+            <li><Link to="/delhi-ncr" className="text-brand underline underline-offset-4 hover:text-ink">Delhi NCR services</Link></li>
+          </ul>
+        </nav>
+        <div className="mt-6 rounded-2xl border border-line bg-paper p-8 text-center">
           <p className="font-heading text-2xl font-bold tracking-tight">Have a project like this?</p>
           <Link to="/contact" className="mt-5 inline-flex items-center gap-2 rounded-full bg-brand px-7 py-3.5 font-medium text-white hover:bg-ink transition-colors">Get a free quote <ArrowUpRight className="h-4 w-4" /></Link>
         </div>

@@ -58,11 +58,12 @@ export const SITE_DEFAULTS = {
   social: { linkedin: "", twitter: "", github: "", instagram: "", youtube: "", facebook: "" },
   business: {
     logo: "https://rajeevfreelancer.com/assets/brand/rajeev-portrait.png",
-    // Checked against the public Google Business Profile listing on 2026-11-09.
+    // Fallback only: the site shows the figures saved in Admin → Site settings.
+    // Last checked against the public Google Business Profile listing on 2026-11-29.
     rating: "5.0",
-    reviews_count: "13",
+    reviews_count: "5",
     reviews_verified: true,
-    reviews_checked_on: "2026-11-09",
+    reviews_checked_on: "2026-11-29",
     testimonials_verified: false,
     founding_year: "2013",
     founder_name: "Rajeev Gits",

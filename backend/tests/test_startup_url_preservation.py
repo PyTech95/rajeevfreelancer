@@ -193,7 +193,13 @@ def test_two_actual_restarts_preserve_existing_urls_copy_flags_and_deleted_seed_
     asyncio.run(scenario())
     assert env.calls == Counter(autopilot_indexes=2, notification_config=2, fake_storage_init=2, local_to_thread=2)
     assert env.scheduled == ["daily_scheduler", "autopilot_scheduler"] * 2
-    assert len(env.db.index_calls) == 6
+    # Per start: users.email, leads.created_at, location_pages.key, plus (Nov 2026)
+    # location_pages.canonical for the page lookup and content_blocks.path.
+    # Creating an index never changes a document.
+    assert len(env.db.index_calls) == 10
+    assert {(name, args) for name, args, _ in env.db.index_calls} == {
+        ("users", ("email",)), ("leads", ("created_at",)), ("location_pages", ("key",)),
+        ("location_pages", ("canonical",)), ("content_blocks", ("path",))}
 
 
 def test_actual_detail_apis_keep_exact_unicode_ascii_and_underscore_urls_after_restart(env):

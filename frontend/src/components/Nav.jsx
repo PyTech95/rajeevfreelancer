@@ -29,6 +29,9 @@ export default function Nav() {
   }, []);
 
   useEffect(() => setOpen(false), [loc.pathname]);
+  // The translated pages are alternates of the home page, so the language
+  // switcher lives there (and on those pages), not in the template of every URL.
+  const showLanguages = loc.pathname === "/";
   useEffect(() => {
     document.body.style.overflow = open ? "hidden" : "";
     return () => { document.body.style.overflow = ""; };
@@ -64,12 +67,13 @@ export default function Nav() {
                       {SERVICES.map((s) => (
                         <Link key={s.slug} to={`/${s.slug}`} data-testid={`nav-service-${s.slug}`} className="flex items-center justify-between rounded-lg px-3 py-2.5 hover:bg-paper group/item">
                           <span>
-                            <span className="block text-sm font-semibold text-ink">{s.short}</span>
+                            <span className="block text-sm font-semibold text-ink">{s.navLabel || s.short}</span>
                             <span className="block text-xs text-ink/50 line-clamp-1">{s.tagline}</span>
                           </span>
                           <ArrowUpRight className="h-4 w-4 text-ink/30 group-hover/item:text-brand" />
                         </Link>
                       ))}
+                      <Link to="/delhi-ncr" data-testid="nav-delhi-ncr" className="block rounded-lg px-3 py-2.5 text-sm font-medium text-ink hover:bg-paper">Delhi NCR services →</Link>
                       <Link to="/services" className="block rounded-lg px-3 py-2.5 text-sm font-medium text-brand hover:bg-paper">All services →</Link>
                     </div>
                   </div>
@@ -88,7 +92,7 @@ export default function Nav() {
           </nav>
 
           <div className="flex items-center gap-3">
-            <div className="relative group hidden sm:block" data-testid="nav-lang">
+            {showLanguages && <div className="relative group hidden sm:block" data-testid="nav-lang">
               <button className="inline-flex items-center gap-1.5 rounded-full border border-line px-3 py-2 text-sm text-ink/70 hover:text-ink hover:border-ink transition-colors" aria-label="Language">
                 <Globe className="h-4 w-4 text-brand" /> EN
               </button>
@@ -100,7 +104,7 @@ export default function Nav() {
                   ))}
                 </div>
               </div>
-            </div>
+            </div>}
             <a
               href={waLink()}
               target="_blank"
@@ -165,20 +169,24 @@ export default function Nav() {
                   {SERVICES.map((s) => (
                     <Link key={s.slug} to={`/${s.slug}`} data-testid={`mobile-service-${s.slug}`}
                       className="rounded-xl border border-line px-3 py-2.5 text-xs font-semibold text-ink/75 hover:border-ink hover:text-ink transition-colors">
-                      {s.short}
+                      {s.navLabel || s.short}
                     </Link>
                   ))}
+                  <Link to="/delhi-ncr" data-testid="mobile-delhi-ncr"
+                    className="col-span-2 rounded-xl border border-brand/30 bg-brand/5 px-3 py-2.5 text-xs font-semibold text-brand hover:border-brand transition-colors">
+                    Delhi NCR services
+                  </Link>
                 </div>
               </div>
 
               <div className="mt-auto border-t border-line px-6 py-5 space-y-3">
-                <div className="flex flex-wrap gap-2">
+                {showLanguages && <div className="flex flex-wrap gap-2">
                   {["EN", ...Object.values(LANGS).map((l) => l.label)].map((lab, idx) => (
                     idx === 0
                       ? <span key="en" className="rounded-full bg-brand/10 text-brand px-3 py-1.5 text-xs font-medium">EN</span>
                       : <Link key={Object.values(LANGS)[idx - 1].code} to={`/${Object.values(LANGS)[idx - 1].code}`} className="rounded-full border border-line px-3 py-1.5 text-xs text-ink/70 hover:border-ink">{lab}</Link>
                   ))}
-                </div>
+                </div>}
                 <Link to="/contact" data-testid="mobile-cta-quote"
                   className="flex items-center justify-center gap-2 rounded-full bg-brand text-white py-3.5 font-semibold hover:bg-ink transition-colors">
                   Get a free quote <ArrowUpRight className="h-4 w-4" />

@@ -1,7 +1,17 @@
-"""Compatibility catalog from the live public /api/services response (2026-10-25).
+"""Service catalog and THE primary-URL rule for service hubs and service/place pages.
 
-Keep the uploaded SERVICES records intact, and accept the live freelancer-*
-paths without redirecting or renaming their indexed city pages.
+Every service except WhatsApp and SMS marketing exists under two spellings: the
+uploaded source spelling (/freelance-<service>) and the live spelling
+(/freelancer-<service>). Until November 2026 both spellings answered with a full
+page: one was indexable, its twin was a canonicalised copy or a noindex page, and
+internal links pointed at a mix of both. Search Console listed the result as
+"Excluded by noindex", "Alternate page with proper canonical" and "Duplicate
+without user-selected canonical".
+
+`canonical_service_path()` is the single helper that answers "which URL is the
+page?" for a (service, place) pair. Every link generator, the canonical tag, the
+sitemaps and the redirect of the twin URL go through it, and the browser bundle
+carries the same rule in frontend/src/seo/canonicalPath.js.
 """
 import json
 from pathlib import Path
@@ -35,23 +45,98 @@ PREFERRED_SERVICE_SLUGS = {
     for service in LIVE_SERVICES
     if service["slug"].startswith("freelancer-")
 }
+SOURCE_SERVICE_SLUGS = {live: source for source, live in PREFERRED_SERVICE_SLUGS.items()}
+
+# The business priorities, in the order every menu, footer and "other services"
+# list uses: app development, custom software and AI automation first.
+PRIORITY_SERVICE_SLUGS = ("freelancer-app-developer", "freelancer-software-developer", "freelancer-ai-consultant")
+SERVICE_NAV_LABELS = {
+    "freelancer-app-developer": "App Development",
+    "freelancer-software-developer": "Custom Software & CRM",
+    "freelancer-ai-consultant": "AI Automation",
+    "freelancer-website-developer": "Website Development",
+    "freelancer-seo-expert": "SEO",
+    "freelancer-digital-marketing-consultant": "Digital Marketing",
+    "whatsapp-marketing-freelancer": "WhatsApp Marketing",
+    "sms-marketing-freelancer": "SMS Marketing",
+}
+SERVICE_ORDER = tuple(SERVICE_NAV_LABELS)
+
+
+def live_service_slug(slug):
+    """The live spelling of a service slug (unchanged for WhatsApp/SMS and unknown slugs)."""
+    return PREFERRED_SERVICE_SLUGS.get(slug, slug)
+
+
+def service_rank(slug):
+    """Sort key that puts the priority services first and keeps the rest in menu order."""
+    live = live_service_slug(slug)
+    return SERVICE_ORDER.index(live) if live in SERVICE_ORDER else len(SERVICE_ORDER)
+
+
+def twin_service_slug(slug):
+    """The other spelling of a service slug, or None when the service has only one."""
+    return PREFERRED_SERVICE_SLUGS.get(slug) or SOURCE_SERVICE_SLUGS.get(slug)
+
+
+def _path_key(path):
+    from urllib.parse import unquote
+    text = unquote(str(path)).split("?", 1)[0].split("#", 1)[0]
+    return "/" + text.strip("/") if text.strip("/") else "/"
+
+
+def twin_path(path):
+    """The same hub or service/place page under the other spelling, or None."""
+    first, separator, rest = _path_key(path).lstrip("/").partition("/")
+    other = twin_service_slug(first)
+    if not other or "/" in rest:
+        return None
+    return "/" + other + ("/" + rest if separator else "")
+
+
+# Old NCR locality URLs (…/hauz-khas-delhi, …/sector-62-noida) reached Google only
+# under the source spelling. The Search Console preservation data records their
+# live-spelling counterparts as blocked fallback targets; any such target whose
+# place is outside the base catalog is one of those localities.
+LEGACY_LOCALITY_SLUGS = frozenset(
+    parts[1] for parts in (target.strip("/").split("/") for target in BLOCKED_FALLBACK_TARGETS)
+    if len(parts) == 2 and parts[0] in SOURCE_SERVICE_SLUGS and parts[1] not in ELIGIBLE_DEFAULT_LOCATION_SLUGS
+)
 
 
 def canonical_service_path(path):
-    """Retain source URLs as working aliases; consolidate signals on live paths."""
-    from urllib.parse import unquote
-    key = "/" + unquote(str(path)).strip("/") if str(path).strip("/") else "/"
+    """Return the primary public path for a service hub or a service/place page.
+
+    1. Exact Search Console evidence wins, whichever spelling it was recorded
+       for (an indexed URL keeps its address; its twin points to it).
+    2. Legacy NCR locality slugs keep the source spelling, the only one Google
+       has seen for them.
+    3. Everything else (hubs, catalog places, new and additional places, unknown
+       slugs) uses the live /freelancer-… spelling.
+
+    Both spellings of one pair always return the same answer, so the twin can be
+    redirected to it. Paths that are not a service hub or service/place page
+    are returned unchanged.
+    """
+    key = _path_key(path)
     if key in EXACT_CANONICAL_PATHS:
         return EXACT_CANONICAL_PATHS[key]
-    first, separator, rest = key.lstrip("/").partition("/")
-    preferred = PREFERRED_SERVICE_SLUGS.get(first)
-    if not preferred:
+    twin = twin_path(key)
+    if twin is None:
         return path
-    # Unseen/new/legacy-locality counterparts may be missing or review-gated.
-    # Preserve an existing source document rather than consolidating it into
-    # such a fallback; exact indexed evidence above is the only exception.
-    if separator and ("/" in rest or rest not in ELIGIBLE_DEFAULT_LOCATION_SLUGS):
-        return key
-    target = "/" + preferred + ("/" + rest if separator else "")
-    target = EXACT_CANONICAL_PATHS.get(target, target)
-    return key if target in BLOCKED_FALLBACK_TARGETS else target
+    if twin in EXACT_CANONICAL_PATHS:
+        return EXACT_CANONICAL_PATHS[twin]
+    first, separator, rest = key.lstrip("/").partition("/")
+    live, source = (key, twin) if first in SOURCE_SERVICE_SLUGS else (twin, key)
+    if separator and rest in LEGACY_LOCALITY_SLUGS:
+        return source
+    return live
+
+
+def primary_location_path(service_slug, loc_slug):
+    """Primary URL of the page for one service and one place (either spelling accepted)."""
+    return canonical_service_path(f"/{service_slug}/{loc_slug}")
+
+
+def is_primary_path(path):
+    return canonical_service_path(path) == _path_key(path)

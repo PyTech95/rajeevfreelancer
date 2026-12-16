@@ -9,6 +9,7 @@ import { Reveal } from "@/components/Reveal";
 import Counter from "@/components/Counter";
 import { CONTACT, waLink, OFFERS, offerPrice, visibleStats, googleProfileUrl } from "@/data/site";
 import { useOfferRegion } from "@/hooks/useOfferRegion";
+import { quotePrefill } from "@/lib/quotePrefill";
 import { REVIEWS, getSiteConfig, canonicalBase, breadcrumbSchema, faqSchema } from "@/lib/siteConfig";
 
 const PATH = "/free-quote";
@@ -68,6 +69,8 @@ export default function Landing() {
   const cta = params.get("cta") || "Get my free quote";
   const order = ORDER[svc] || ORDER.website;
   const defaultService = PILLARS[svc]?.title || "";
+  // Neutral opening line; an ad is mentioned only for a visit that carries an ad click.
+  const whatsappText = quotePrefill(params);
 
   const jsonLd = useMemo(() => [
     { "@context": "https://schema.org", "@type": "WebPage", "@id": `${base}${PATH}`, url: `${base}${PATH}`, name: "Free Quote — Website, App & Digital Marketing Services",
@@ -94,7 +97,7 @@ export default function Landing() {
           </Link>
           <div className="flex items-center gap-2">
             <a href={`tel:${CONTACT.phone}`} data-testid="landing-call" className="hidden sm:inline-flex items-center gap-2 rounded-full border border-line px-4 py-2 text-sm font-medium hover:border-ink transition-colors"><Phone className="h-4 w-4" /> {CONTACT.whatsappDisplay}</a>
-            <a href={waLink("Hi Rajeev, I came from your ad and I'd like a free quote.")} target="_blank" rel="noopener noreferrer" data-testid="landing-whatsapp" className="inline-flex items-center gap-2 rounded-full bg-[#25D366] px-4 py-2 text-sm font-medium text-white hover:bg-ink transition-colors"><MessageCircle className="h-4 w-4" /> WhatsApp</a>
+            <a href={waLink(whatsappText)} target="_blank" rel="noopener noreferrer" data-testid="landing-whatsapp" className="inline-flex items-center gap-2 rounded-full bg-[#25D366] px-4 py-2 text-sm font-medium text-white hover:bg-ink transition-colors"><MessageCircle className="h-4 w-4" /> WhatsApp</a>
           </div>
         </div>
       </header>
@@ -214,7 +217,7 @@ export default function Landing() {
           <p className="mt-3 text-white/85">Get a free, fixed-price quote for your website, app or marketing campaign today.</p>
           <div className="mt-7 flex flex-wrap justify-center gap-3">
             <button onClick={scrollToForm} data-testid="landing-cta-bottom" className="inline-flex items-center gap-2 rounded-full bg-white px-7 py-3.5 font-medium text-ink hover:bg-ink hover:text-white transition-colors">{cta} <ArrowUpRight className="h-4 w-4" /></button>
-            <a href={waLink("Hi Rajeev, I came from your ad and I'd like a free quote.")} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-2 rounded-full border border-white/40 px-6 py-3.5 font-medium hover:bg-white/10 transition-colors"><MessageCircle className="h-4 w-4" /> WhatsApp me</a>
+            <a href={waLink(whatsappText)} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-2 rounded-full border border-white/40 px-6 py-3.5 font-medium hover:bg-white/10 transition-colors"><MessageCircle className="h-4 w-4" /> WhatsApp me</a>
           </div>
         </div>
       </section>
@@ -223,13 +226,13 @@ export default function Landing() {
         <div className="mx-auto flex max-w-[1200px] flex-wrap items-center justify-between gap-3 px-5 md:px-10 py-6 text-xs text-ink/60">
           <p>© {new Date().getFullYear()} {cfg.seo.site_name} · Gurgaon, Delhi NCR · Serving clients worldwide</p>
           <p data-testid="landing-public-contact" className="flex flex-wrap items-center gap-x-3 gap-y-1">{CONTACT.email && <a href={`mailto:${CONTACT.email}`} className="break-all hover:text-ink hover:underline">Email: {CONTACT.email}</a>}{CONTACT.phone && <a href={`tel:${CONTACT.phone}`} className="hover:text-ink hover:underline">Phone: {CONTACT.phone}</a>}</p>
-          <nav className="flex flex-wrap gap-4"><Link to="/" className="hover:text-ink">Home</Link><Link to="/services" className="hover:text-ink">Services</Link><Link to="/case-studies" className="hover:text-ink">Case studies</Link><Link to="/pricing" className="hover:text-ink">Pricing</Link><Link to="/contact" className="hover:text-ink">Contact</Link></nav>
+          <nav className="flex flex-wrap gap-4"><Link to="/" className="hover:text-ink">Home</Link><Link to="/services" className="hover:text-ink">Services</Link><Link to="/delhi-ncr" className="hover:text-ink">Delhi NCR</Link><Link to="/case-studies" className="hover:text-ink">Case studies</Link><Link to="/pricing" className="hover:text-ink">Pricing</Link><Link to="/contact" className="hover:text-ink">Contact</Link></nav>
         </div>
       </footer>
 
       <div className="fixed inset-x-0 bottom-0 z-40 grid grid-cols-3 gap-2 border-t border-line bg-white/95 p-2 backdrop-blur md:hidden" data-testid="landing-mobile-bar">
         <a href={`tel:${CONTACT.phone}`} className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-line py-3 text-sm font-medium"><Phone className="h-4 w-4" /> Call</a>
-        <a href={waLink("Hi Rajeev, I came from your ad and I'd like a free quote.")} target="_blank" rel="noopener noreferrer" className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#25D366] py-3 text-sm font-medium text-white"><MessageCircle className="h-4 w-4" /> WhatsApp</a>
+        <a href={waLink(whatsappText)} target="_blank" rel="noopener noreferrer" className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#25D366] py-3 text-sm font-medium text-white"><MessageCircle className="h-4 w-4" /> WhatsApp</a>
         <button onClick={scrollToForm} className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-brand py-3 text-sm font-medium text-white">Get quote</button>
       </div>
     </div>

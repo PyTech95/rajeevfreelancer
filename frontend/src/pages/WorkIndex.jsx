@@ -1,11 +1,11 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, useRef } from "react";
 import { useSearchParams } from "react-router-dom";
 import { ArrowLeft, ArrowRight, ArrowUpRight, Check, Layers3, Loader2, Search, X } from "lucide-react";
 import Link from "@/components/CanonicalLink";
 import Seo from "@/components/Seo";
 import { WorkCard } from "@/components/WorkCard";
 import { api } from "@/lib/api";
-import { bootstrapData } from "@/seo/bootstrap";
+import { bootstrapData, bootstrapIsLive, liveBootstrapData } from "@/seo/bootstrap";
 import { breadcrumbSchema, canonicalBase } from "@/lib/siteConfig";
 import { WORK_DESCRIPTION, WORK_TITLE, portfolioProject, workPagination } from "@/lib/portfolio";
 import { getSiteConfig } from "@/lib/siteConfig";
@@ -23,14 +23,20 @@ export default function WorkIndex() {
   const [loading, setLoading] = useState(!view.payload);
   const [error, setError] = useState(false);
   const [retry, setRetry] = useState(0);
-  const [taxonomy, setTaxonomy] = useState({ industries: [], services: [] });
+  // Filter options: delivered with the page when it is opened directly, requested once otherwise.
+  const [taxonomy, setTaxonomy] = useState(() => liveBootstrapData("portfolioTaxonomy") || { industries: [], services: [] });
+  const deliveredKey = useRef(view.payload && bootstrapIsLive() ? requestKey : null);
   useEffect(() => {
+    if (liveBootstrapData("portfolioTaxonomy")) return undefined;
     const controller = new AbortController();
     api.get("/portfolio/taxonomy", { signal: controller.signal }).then(({ data }) => setTaxonomy(data)).catch(() => {});
     return () => controller.abort();
   }, []);
   useEffect(() => { setDraft(query); }, [query]);
   useEffect(() => {
+    // Opened directly: the listing for exactly these filters is already in the page.
+    if (deliveredKey.current === requestKey && retry === 0) { deliveredKey.current = null; setLoading(false); setError(false); return undefined; }
+    deliveredKey.current = null;
     let active = true;
     const controller = new AbortController();
     setLoading(true);

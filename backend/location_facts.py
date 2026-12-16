@@ -23,7 +23,7 @@ from functools import lru_cache
 from pathlib import Path
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from live_service_catalog import LIVE_SERVICES, PREFERRED_SERVICE_SLUGS, canonical_service_path, source_service_slug
+from live_service_catalog import LIVE_SERVICES, PREFERRED_SERVICE_SLUGS, canonical_service_path, service_rank, source_service_slug
 
 FACTS_PATH = Path(__file__).with_name("location_facts.json")
 IST_NAME = "Asia/Kolkata"
@@ -119,8 +119,10 @@ def local_facts(service_slug: str, loc_slug: str, *, path: str | None = None, no
     live_slug = _live_slug(service_slug)
     services = {s["slug"]: s for s in LIVE_SERVICES}
     current = services.get(live_slug) or services.get(service_slug) or {"slug": live_slug, "name": live_slug.replace("-", " ").title()}
+    # "Other services in <city>": app development, custom software and AI
+    # automation first, each linked at the primary URL of its page.
     siblings = []
-    for slug, service in services.items():
+    for slug, service in sorted(services.items(), key=lambda item: service_rank(item[0])):
         if slug == live_slug:
             continue
         siblings.append({"name": service.get("name") or slug, "slug": slug,

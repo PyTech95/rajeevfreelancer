@@ -1,14 +1,15 @@
 import Link from "@/components/CanonicalLink";
-import { serviceForSlug, primaryServiceSlug } from "@/seo/serviceAliases";
+import { serviceForSlug, primaryServiceSlug, canonicalServicePath } from "@/seo/serviceAliases";
+import { liveBootstrapData } from "@/seo/bootstrap";
 import CATALOG from "@/seo/catalog.json";
 import { useEffect, useState } from "react";
-import { useParams, useSearchParams } from "react-router-dom";
-import { ArrowUpRight, MapPin, Loader2, Check, Star, Zap } from "lucide-react";
+import { Navigate, useLocation, useParams, useSearchParams } from "react-router-dom";
+import { ArrowUpRight, MapPin, Check, Star, Zap } from "lucide-react";
 import Seo from "@/components/Seo";
 import { Reveal, MaskLines } from "@/components/Reveal";
 import ContactForm from "@/components/ContactForm";
+import { ContentFaqSlot, ContentIntro, ContentSections, mergeFaqs, useContentBlock } from "@/components/ContentBlock";
 import NotFound from "@/pages/NotFound";
-import { api } from "@/lib/api";
 import { SERVICES, visibleStats, waLink } from "@/data/site";
 import { SERVICE_CONTENT, SERVICE_PROCESS, SERVICE_IMAGES, TESTIMONIALS } from "@/data/serviceContent";
 import { CASE_STUDIES, fetchCaseStudies } from "@/data/caseStudies";
@@ -16,21 +17,31 @@ import { serviceSchema, faqSchema, breadcrumbSchema, getSiteConfig } from "@/lib
 
 export default function ServiceHub() {
   const { serviceSlug } = useParams();
+  const routeLocation = useLocation();
   const [params] = useSearchParams();
   const service = serviceForSlug(serviceSlug);
   const primarySlug = primaryServiceSlug(serviceSlug);
-  const [countries, setCountries] = useState(CATALOG.countries);
+  // One address per hub: the other spelling of the service is taken to it.
+  const hubPath = canonicalServicePath(`/${serviceSlug}`);
+  // The city list is the bundled catalog (the same data the API returned), so
+  // the hub needs no request for it.
+  const countries = CATALOG.countries;
   const [allCases, setAllCases] = useState(CASE_STUDIES);
-  useEffect(() => { fetchCaseStudies().then(setAllCases); }, []);
-
+  // Admin-written copy for this hub (Admin → Page content).
+  const block = useContentBlock(service ? hubPath : null);
   useEffect(() => {
-    if (!service) return;
-    window.scrollTo(0, 0);
-    api.get(`/service/${serviceSlug}`).then(({ data }) => setCountries(data.countries)).catch(() => setCountries([]));
-  }, [serviceSlug, service]);
+    // Opened directly: the published case-study cards arrive with the HTML.
+    const delivered = liveBootstrapData("caseCards");
+    if (Array.isArray(delivered?.items)) { setAllCases(delivered.items); return; }
+    fetchCaseStudies().then(setAllCases);
+  }, []);
+
+  useEffect(() => { if (service) window.scrollTo(0, 0); }, [serviceSlug, service]);
 
   if (!service) return <NotFound />;
+  if (hubPath !== `/${serviceSlug}`) return <Navigate to={`${hubPath}${routeLocation.search}${routeLocation.hash}`} replace />;
   const c = SERVICE_CONTENT[primarySlug] || { hero: service.tagline, sub: service.tagline, benefits: [], deliverables: [], outcomes: [], faqs: [] };
+  const faqs = mergeFaqs(block, c.faqs);
   // Ad-campaign overrides: /service?headline=...&sub=...&cta=...  (match your ad copy)
   const heroLine = params.get("headline") || c.hero;
   const subLine = params.get("sub") || c.sub;
@@ -42,7 +53,7 @@ export default function ServiceHub() {
 
   const jsonLd = [
     serviceSchema({ name: service.name, description: c.sub, path: `/${service.slug}` }),
-    faqSchema(c.faqs),
+    faqSchema(faqs),
     breadcrumbSchema([
       { name: "Home", path: "" },
       { name: "Services", path: "/services" },
@@ -73,7 +84,7 @@ export default function ServiceHub() {
             <a href={waLink(`Hi Rajeev, I'm interested in your ${service.name} service.`)} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-2 rounded-full border border-ink/20 px-7 py-3.5 font-medium hover:border-ink transition-colors">WhatsApp now</a>
           </div>
           <div className="mt-10 flex flex-wrap items-center gap-x-8 gap-y-3 text-sm text-ink/60">
-            {getSiteConfig().business.reviews_verified && <span className="inline-flex items-center gap-1.5"><Star className="h-4 w-4 fill-brand text-brand" /> {getSiteConfig().business.rating}/5 client rating</span>}
+            {getSiteConfig().business.reviews_verified && <span className="inline-flex items-center gap-1.5"><Star className="h-4 w-4 fill-brand text-brand" /> {getSiteConfig().business.rating}/5 on Google</span>}
             <span className="inline-flex items-center gap-1.5"><Zap className="h-4 w-4 text-brand" /> Replies within the hour</span>
             <span className="inline-flex items-center gap-1.5"><Check className="h-4 w-4 text-brand" /> 12+ years · senior-only</span>
           </div>
@@ -90,6 +101,9 @@ export default function ServiceHub() {
           </Reveal>
         )}
       </section>
+
+      {/* Admin-written introduction for this hub */}
+      <ContentIntro block={block} />
 
       {/* BENEFITS + WHAT'S INCLUDED */}
       <section className="bg-white border-y border-line">
@@ -185,13 +199,17 @@ export default function ServiceHub() {
         </section>
       )}
 
+      {/* Admin-written sections, above the FAQ */}
+      <ContentSections block={block} />
+
       {/* FAQ */}
-      {c.faqs?.length > 0 && (
+      {faqs.length > 0 && (
         <section className="bg-white border-y border-line">
           <div className="mx-auto max-w-[900px] px-5 md:px-10 py-20 md:py-24">
             <Reveal><h2 className="font-heading font-extrabold tracking-tighter text-3xl sm:text-4xl">Frequently asked</h2></Reveal>
+            <ContentFaqSlot />
             <div className="mt-10 divide-y divide-line" data-testid="service-faqs">
-              {c.faqs.map((f) => (
+              {faqs.map((f) => (
                 <details key={f.q} className="group py-5">
                   <summary className="flex cursor-pointer items-center justify-between font-heading text-lg font-semibold">
                     {f.q}
@@ -238,9 +256,6 @@ export default function ServiceHub() {
       {/* CITIES (SEO) */}
       <section className="mx-auto max-w-[1400px] px-5 md:px-10 py-20">
         <Reveal><p className="overline flex items-center gap-2"><MapPin className="h-3.5 w-3.5 text-brand" /> Available in these cities</p></Reveal>
-        {!countries ? (
-          <div className="mt-10 flex items-center gap-2 text-muted-foreground"><Loader2 className="h-4 w-4 animate-spin" /> Loading locations…</div>
-        ) : (
           <div className="mt-8 grid sm:grid-cols-2 lg:grid-cols-3 gap-x-8 gap-y-8">
             {countries.map((cc) => (
               <div key={cc.slug}>
@@ -258,7 +273,6 @@ export default function ServiceHub() {
               </div>
             ))}
           </div>
-        )}
       </section>
     </div>
   );

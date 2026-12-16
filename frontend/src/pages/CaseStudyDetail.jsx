@@ -1,5 +1,5 @@
 import Link from "@/components/CanonicalLink";
-import { bootstrapData } from "@/seo/bootstrap";
+import { bootstrapData, liveBootstrapData } from "@/seo/bootstrap";
 import { useParams } from "react-router-dom";
 import { useRef, useState, useEffect } from "react";
 import { toast } from "sonner";
@@ -132,6 +132,9 @@ export default function CaseStudyDetail() {
   const [downloading, setDownloading] = useState(false);
   useEffect(() => {
     let mounted = true;
+    // Opened directly: the published case study arrived with the HTML.
+    const delivered = liveBootstrapData("caseStudy");
+    if (delivered?.slug === slug) { setCs(delivered); setLoadedSlug(slug); setLoading(false); return () => { mounted = false; }; }
     const initial = bootstrapData("caseStudy");
     setCs(initial?.slug === slug ? initial : null);
     setLoadedSlug(slug);
@@ -145,7 +148,12 @@ export default function CaseStudyDetail() {
     });
     return () => { mounted = false; };
   }, [slug]);
-  useEffect(() => { import("@/data/caseStudies").then((m) => m.fetchCaseStudies().then(setAllCases)); }, []);
+  useEffect(() => {
+    // The cards for "More case studies" arrive with the HTML of a directly opened page.
+    const delivered = liveBootstrapData("cases");
+    if (Array.isArray(delivered?.items)) { setAllCases(delivered.items); return; }
+    import("@/data/caseStudies").then((m) => m.fetchCaseStudies().then(setAllCases));
+  }, []);
 
   if (loadedSlug !== slug || (loading && !cs)) return <div className="min-h-screen flex items-center justify-center"><Loader2 className="h-6 w-6 animate-spin text-brand" /></div>;
   if (!cs) return <NotFound />;

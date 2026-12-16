@@ -105,7 +105,7 @@ export default function LangLanding({ lang: propLang }) {
       </section>
 
       <footer className="border-t border-line py-10 text-center text-sm text-ink/50">
-        © {new Date().getFullYear()} Rajeev Freelancer · <Link to="/" className="link-underline">English site</Link>
+        © {new Date().getFullYear()} Rajeev Freelancer · <Link to="/" className="link-underline">English site</Link> · <Link to="/delhi-ncr" className="link-underline" data-testid="lang-delhi-ncr">Delhi NCR</Link>
       </footer>
     </div>
   );

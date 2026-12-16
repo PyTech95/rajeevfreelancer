@@ -1,11 +1,11 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, useRef } from "react";
 import { useSearchParams } from "react-router-dom";
 import { Helmet } from "react-helmet-async";
 import { ArrowUpRight, ChevronLeft, ChevronRight, Globe, Loader2, MapPin, Search } from "lucide-react";
 import Link from "@/components/CanonicalLink";
 import Seo from "@/components/Seo";
 import { api, formatApiErrorDetail } from "@/lib/api";
-import { bootstrapData } from "@/seo/bootstrap";
+import { bootstrapData, bootstrapIsLive } from "@/seo/bootstrap";
 import { breadcrumbSchema, canonicalBase, getSiteConfig } from "@/lib/siteConfig";
 
 const PATH = "/service-areas";
@@ -25,12 +25,15 @@ export default function ServiceAreas() {
   const [loading, setLoading] = useState(!data);
   const [error, setError] = useState("");
   const [refresh, setRefresh] = useState(0);
+  const delivered = useRef(Boolean(data) && bootstrapIsLive());
   const cfg = getSiteConfig();
   const base = canonicalBase();
   const filtered = Boolean(params.toString());
 
   useEffect(() => { setSearch(q); setSelectedCountry(country); setSelectedService(service); }, [q, country, service]);
   useEffect(() => {
+    // Opened directly: the directory page for exactly this query is already in the HTML.
+    if (delivered.current) { delivered.current = false; setLoading(false); setError(""); return undefined; }
     const controller = new AbortController();
     setLoading(true); setError("");
     api.get("/service-areas", { params: { q: q || undefined, country: country || undefined, service: service || undefined, page, page_size: PAGE_SIZE }, signal: controller.signal })

@@ -11,14 +11,15 @@ import CATALOG from '../seo/catalog.json';
 import LIVE_SETTINGS from '../seo/live-site-settings.json';
 import HOME_PORTFOLIO from '../seo/home-portfolio.json';
 import EXPANSION_PLACES from '../seo/expansion-places.json';
-import { LIVE_SERVICES } from '../seo/serviceAliases';
+import { canonicalServicePath } from '../seo/serviceAliases';
 
 export { SERVICES, CATALOG, SITE_DEFAULTS };
 export function routes() {
   return [
     ...['/', '/about', '/services', '/work', '/locations', '/service-areas', '/project-brief', '/delhi-ncr', '/contact', '/pricing', '/free-quote', '/hi', '/ar', '/es', '/fr', '/us', '/uk', '/de'].map(path => ({path,group:'pages',index:true})),
-    ...SERVICES.map(s => ({path:`/${s.slug}`,group:'services',index:true})),
-    ...LIVE_SERVICES.map(s => ({path:`/${s.slug}`,group:'services',index:true})),
+    // One page per service hub, at its primary URL. The other spelling of each
+    // service is redirected by the server and is no longer built as a second page.
+    ...[...new Set(SERVICES.map(s => canonicalServicePath(`/${s.slug}`)))].map(path => ({path,group:'services',index:true})),
     ...CATALOG.countries.map(c => ({path:`/locations/${c.slug}`,group:'countries',index:true})),
     {path:'/404',group:'none',index:false},
     {path:'/admin',group:'none',index:false},
@@ -31,7 +32,10 @@ export function render(path, settings = LIVE_SETTINGS) {
   // list is embedded in its page; the browser bundle never carries the catalog.
   const countryMatch = path.match(/^\/locations\/([a-z0-9-]+)$/);
   const countryPlaces = countryMatch ? {slug: countryMatch[1], places: EXPANSION_PLACES[countryMatch[1]] || []} : null;
-  globalThis.__RF_BOOTSTRAP__ = {path,settings:mergedSettings,data:{locations:CATALOG, ...(countryPlaces ? {countryPlaces} : {}), ...(path === '/' ? {homePortfolio:HOME_PORTFOLIO} : {}), ...(path === '/work' ? {portfolio:HOME_PORTFOLIO} : {})},renderedBy:'react'};
+  // Only what the page reads. (The whole 160 KB location catalog used to be
+  // copied into every prerendered page here although no page read it; the
+  // components import the catalog from the bundle.)
+  globalThis.__RF_BOOTSTRAP__ = {path,settings:mergedSettings,data:{...(countryPlaces ? {countryPlaces} : {}), ...(path === '/' ? {homePortfolio:HOME_PORTFOLIO} : {}), ...(path === '/work' ? {portfolio:HOME_PORTFOLIO} : {})},renderedBy:'react'};
   const helmetContext = {};
   const queryClient = new QueryClient({defaultOptions:{queries:{retry:false}}});
   let html = renderToString(

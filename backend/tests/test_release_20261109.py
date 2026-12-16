@@ -4,8 +4,9 @@ from data import CITY_MAP
 from google_profile import GOOGLE_MAP_EMBED_URL, GOOGLE_REVIEWS_SNAPSHOT
 
 # Mirrors DEFAULT_SITE["business"] in server.py (server.py needs a database to import).
+# The count and date follow the listing: 5 reviews when last checked on 2026-11-29.
 DEFAULTS = {
-    "rating": "5.0", "reviews_count": "13", "reviews_verified": True, "reviews_checked_on": "2026-11-09",
+    "rating": "5.0", "reviews_count": "5", "reviews_verified": True, "reviews_checked_on": "2026-11-29",
     "google_maps_url": "https://maps.google.com/maps?cid=10332082874224753124",
     "google_review_url": "https://g.page/r/CeQ5EOSh7mKPEBI/review", "google_place_cid": "10332082874224753124",
     "map_embed_url": GOOGLE_MAP_EMBED_URL, "show_map": True, "google_reviews": GOOGLE_REVIEWS_SNAPSHOT,
@@ -54,7 +55,7 @@ def test_google_profile_placeholders_are_replaced():
     }
     out = google_profile_business(stored, DEFAULTS)
     assert out["reviews_verified"] is True
-    assert out["rating"] == "5.0" and out["reviews_count"] == "13"
+    assert out["rating"] == "5.0" and out["reviews_count"] == DEFAULTS["reviews_count"]
     assert "cid=10332082874224753124" in out["google_maps_url"]
     assert out["map_embed_url"].startswith("https://www.google.com/maps/embed?pb=")
     assert out["founder_name"] == "Rajeev "  # unrelated admin edits survive
@@ -77,7 +78,7 @@ def test_google_profile_placeholder_wins_even_when_flag_merged_from_defaults():
     from google_profile import google_profile_business
     merged = {"rating": "4.9", "reviews_count": "96", "reviews_verified": True, "founder_name": "Rajeev "}
     out = google_profile_business(merged, DEFAULTS, {"rating": "4.9", "reviews_count": "96", "founder_name": "Rajeev "})
-    assert (out["rating"], out["reviews_count"], out["reviews_verified"]) == ("5.0", "13", True)
+    assert (out["rating"], out["reviews_count"], out["reviews_verified"]) == ("5.0", DEFAULTS["reviews_count"], True)
     # A real figure typed by an admin without ticking "checked" stays hidden.
     real = google_profile_business({"rating": "4.7", "reviews_count": "21", "reviews_verified": True}, DEFAULTS, {"rating": "4.7", "reviews_count": "21"})
     assert real["reviews_verified"] is False and real["rating"] == "4.7"
