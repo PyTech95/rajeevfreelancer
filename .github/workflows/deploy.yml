@@ -1,0 +1,42 @@
+name: Deploy to server
+
+# Runs deploy/deploy.sh on the server over SSH. One-time setup by the developer (repository → Settings → Secrets):
+#   DEPLOY_HOST      server hostname or IP
+#   DEPLOY_USER      ssh user that owns the project directory and may `sudo systemctl restart <service>`
+#   DEPLOY_SSH_KEY   private key (add its public key to that user's ~/.ssh/authorized_keys)
+#   DEPLOY_PATH      absolute project directory on the server (the git checkout)
+# and on the server: deploy/deploy.env with SERVICE_NAME=… (see deploy/deploy.env.example).
+# Trigger: push to the `production` branch, or "Run workflow" with a branch name.
+
+on:
+  push:
+    branches: [production]
+  workflow_dispatch:
+    inputs:
+      branch:
+        description: Branch (or commit) to deploy
+        default: production
+        required: true
+
+concurrency: deploy-production
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    if: ${{ vars.DEPLOY_ENABLED == 'true' }}
+    steps:
+      - name: Deploy over SSH
+        env:
+          DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
+          DEPLOY_USER: ${{ secrets.DEPLOY_USER }}
+          DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          DEPLOY_PATH: ${{ secrets.DEPLOY_PATH }}
+          BRANCH: ${{ github.event.inputs.branch || 'production' }}
+        run: |
+          set -euo pipefail
+          test -n "$DEPLOY_HOST" && test -n "$DEPLOY_USER" && test -n "$DEPLOY_SSH_KEY" && test -n "$DEPLOY_PATH" \
+            || { echo "Deploy secrets are not set (DEPLOY_HOST/USER/SSH_KEY/PATH)."; exit 1; }
+          mkdir -p ~/.ssh && chmod 700 ~/.ssh
+          printf '%s\n' "$DEPLOY_SSH_KEY" > ~/.ssh/deploy_key && chmod 600 ~/.ssh/deploy_key
+          ssh -i ~/.ssh/deploy_key -o StrictHostKeyChecking=accept-new "$DEPLOY_USER@$DEPLOY_HOST" \
+            "cd '$DEPLOY_PATH' && bash deploy/deploy.sh '$BRANCH'"

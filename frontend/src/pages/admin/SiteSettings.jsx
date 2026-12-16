@@ -56,6 +56,7 @@ const GROUPS = [
       { name: "reviews_checked_on", label: "Date the rating was last checked", date: true },
       { name: "google_review_url", label: "\"Write a review\" link (g.page/r/…/review)" },
       { name: "show_map", label: "Show the Google Business Profile map in the footer", bool: true },
+      { name: "profile_links", label: "Profile links for schema sameAs (Clutch, GoodFirms, Justdial… one URL per line)", textarea: true },
       { name: "testimonials_verified", label: "Client testimonials are genuine and approved for publication", bool: true },
       { name: "google_profile_url", label: "Exact Google Business Profile share URL" },
       { name: "customer_facing_office_verified", label: "This address is a staffed office that receives customers", bool: true },

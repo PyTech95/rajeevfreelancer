@@ -5,6 +5,7 @@ import { motion } from "framer-motion";
 import { ArrowUpRight, Phone, MessageCircle, Code, Smartphone, TrendingUp, Search, Bot, CheckCircle2, Star, ShieldCheck, Clock, Zap, ChevronDown } from "lucide-react";
 import Seo from "@/components/Seo";
 import ContactForm from "@/components/ContactForm";
+import GoogleReviews from "@/components/GoogleReviews";
 import { Reveal } from "@/components/Reveal";
 import Counter from "@/components/Counter";
 import { CONTACT, waLink, OFFERS, offerPrice, visibleStats, googleProfileUrl } from "@/data/site";
@@ -184,20 +185,25 @@ export default function Landing() {
         </ol>
       </section>
 
-      <section className="border-y border-line bg-white">
-        <div className="mx-auto max-w-[1200px] px-5 md:px-10 py-16 md:py-24">
-          <Reveal><p className="overline">/ Client reviews</p><h2 className="mt-3 font-heading text-3xl md:text-4xl font-extrabold tracking-tighter">Trusted by founders and marketing teams worldwide</h2></Reveal>
-          <div className="mt-10 grid gap-5 md:grid-cols-3" data-testid="landing-reviews">
-            {REVIEWS.slice(0, 3).map((r) => (
-              <figure key={r.name} className="rounded-2xl border border-line bg-paper p-6">
-                <div className="flex">{[...Array(r.rating)].map((_, i) => <Star key={i} className="h-4 w-4 fill-[#FBBC05] text-[#FBBC05]" />)}</div>
-                <blockquote className="mt-4 text-sm text-ink/80 leading-relaxed">“{r.quote}”</blockquote>
-                <figcaption className="mt-4 flex items-center gap-3"><img src={r.img} alt={r.name} loading="lazy" className="h-9 w-9 rounded-full object-cover" /><div><p className="text-sm font-semibold">{r.name}</p><p className="text-xs text-ink/60">{r.role} · {r.location}</p></div></figcaption>
-              </figure>
-            ))}
+      {getSiteConfig().business.testimonials_verified ? (
+        <section className="border-y border-line bg-white">
+          <div className="mx-auto max-w-[1200px] px-5 md:px-10 py-16 md:py-24">
+            <Reveal><p className="overline">/ Client reviews</p><h2 className="mt-3 font-heading text-3xl md:text-4xl font-extrabold tracking-tighter">Trusted by founders and marketing teams worldwide</h2></Reveal>
+            <div className="mt-10 grid gap-5 md:grid-cols-3" data-testid="landing-reviews">
+              {REVIEWS.slice(0, 3).map((r) => (
+                <figure key={r.name} className="rounded-2xl border border-line bg-paper p-6">
+                  <div className="flex">{[...Array(r.rating)].map((_, i) => <Star key={i} className="h-4 w-4 fill-[#FBBC05] text-[#FBBC05]" />)}</div>
+                  <blockquote className="mt-4 text-sm text-ink/80 leading-relaxed">“{r.quote}”</blockquote>
+                  <figcaption className="mt-4 flex items-center gap-3"><img src={r.img} alt={r.name} loading="lazy" className="h-9 w-9 rounded-full object-cover" /><div><p className="text-sm font-semibold">{r.name}</p><p className="text-xs text-ink/60">{r.role} · {r.location}</p></div></figcaption>
+                </figure>
+              ))}
+            </div>
           </div>
-        </div>
-      </section>
+        </section>
+      ) : (
+        /* Until testimonials are marked verified in Site settings, the real Google reviews are shown instead. */
+        <GoogleReviews label="/ Client reviews" />
+      )}
 
       <section className="mx-auto max-w-[900px] px-5 md:px-10 py-16 md:py-24">
         <Reveal><p className="overline">/ FAQ</p><h2 className="mt-3 font-heading text-3xl md:text-4xl font-extrabold tracking-tighter">Questions before you request a quote</h2></Reveal>

@@ -113,6 +113,8 @@ function deepMerge(base, override) {
 
 export function setSiteConfig(next) {
   _config = deepMerge(SITE_DEFAULTS, next || {});
+  // The admin field once held "Rajeev " (trailing space), which went into every author and Person node.
+  _config.business = { ..._config.business, founder_name: String(_config.business?.founder_name || "").split(/\s+/).filter(Boolean).join(" ") || "Rajeev Kumar" };
   return _config;
 }
 
@@ -145,17 +147,43 @@ export function trackConversion(meta = {}) {
 export const canonicalBase = () => (getSiteConfig().seo.canonical_domain || "https://rajeevfreelancer.com").replace(/^https:\/\/www\.rajeevfreelancer\.com/, "https://rajeevfreelancer.com").replace(/\/$/, "");
 
 // ---------------- Structured data (JSON-LD) builders ----------------
+// Entity facts, kept identical in backend/public_seo.py: a service-area business
+// based in Gurugram, serving Delhi NCR in person and clients worldwide.
+export const ENTITY_AREA_SERVED = [
+  ...["Delhi", "Gurugram", "Noida", "Greater Noida", "Faridabad", "Ghaziabad"].map((name) => ({ "@type": "City", name })),
+  "Worldwide",
+];
+export const ENTITY_ADDRESS = { "@type": "PostalAddress", addressLocality: "Gurugram", addressRegion: "Haryana", addressCountry: "IN" };
+export const PERSON_KNOWS_ABOUT = [
+  "Mobile App Development", "Android and iOS Apps", "Custom Software Development", "CRM Development", "Web Development",
+  "Search Engine Optimization", "Generative Engine Optimization", "AI Automation", "Digital Marketing", "Google Ads",
+  "WhatsApp Marketing", "React", "Python",
+];
+
+// The founder's name as stored, without stray whitespace (the admin field once held "Rajeev ").
+export function founderName(c = getSiteConfig()) {
+  const name = String(c.business.founder_name || "").split(/\s+/).filter(Boolean).join(" ");
+  return name || "Rajeev Kumar";
+}
+
+// Directory and profile URLs recorded in Site settings → business.profile_links (one per line, or a list).
+export function profileLinks(c = getSiteConfig()) {
+  const raw = c.business.profile_links || [];
+  const list = Array.isArray(raw) ? raw : String(raw).split(/[\n,]/);
+  return list.map((v) => String(v).trim()).filter((v) => /^https?:\/\//.test(v));
+}
+
 export function organizationSchema() {
   const c = getSiteConfig();
   const base = canonicalBase();
-  const sameAs = [...Object.values(c.social || {}), c.business.google_profile_url].filter((u) => /^https?:\/\//.test(u || ""));
+  const sameAs = [...new Set([...Object.values(c.social || {}), c.business.google_profile_url, c.business.google_maps_url, ...profileLinks(c)].filter((u) => /^https?:\/\//.test(u || "")))];
   return {
     "@context": "https://schema.org", "@type": "Organization", "@id": `${base}/#organization`,
     name: c.seo.site_name, url: `${base}/`, logo: c.business.logo, image: c.seo.og_image,
     description: c.seo.default_description, email: c.contact.email, telephone: c.contact.phone,
-    areaServed: "Worldwide", founder: { "@id": `${base}/#rajeev` },
+    areaServed: ENTITY_AREA_SERVED, address: ENTITY_ADDRESS, founder: { "@id": `${base}/#rajeev` },
     contactPoint: [{ "@type": "ContactPoint", telephone: c.contact.phone, email: c.contact.email, contactType: "sales", availableLanguage: ["English", "Hindi"] }],
-    ...(sameAs.length ? { sameAs: [...new Set(sameAs)] } : {}),
+    ...(sameAs.length ? { sameAs } : {}),
   };
 }
 
@@ -163,12 +191,12 @@ export function organizationSchema() {
 export function personSchema() {
   const c = getSiteConfig();
   const base = canonicalBase();
-  const sameAs = Object.values(c.social || {}).filter(Boolean);
+  const sameAs = [...new Set([...Object.values(c.social || {}), c.business.google_maps_url, ...profileLinks(c)].filter((u) => /^https?:\/\//.test(u || "")))];
   return {
     "@context": "https://schema.org",
     "@type": "Person",
     "@id": `${base}/#rajeev`,
-    name: c.business.founder_name || "Rajeev",
+    name: founderName(c),
     alternateName: "Rajeev Freelancer",
     jobTitle: "Senior Freelance Engineer & AI / Digital Marketing Consultant",
     description:
@@ -178,23 +206,8 @@ export function personSchema() {
     email: c.contact.email,
     telephone: c.contact.phone,
     worksFor: { "@id": `${base}/#organization` },
-    knowsAbout: [
-      "Search Engine Optimization",
-      "Generative Engine Optimization",
-      "AI Automation",
-      "Web Development",
-      "Software Engineering",
-      "Digital Marketing",
-      "WhatsApp Marketing",
-      "React",
-      "Python",
-    ],
-    address: {
-      "@type": "PostalAddress",
-      addressLocality: "Gurgaon",
-      addressRegion: "Haryana",
-      addressCountry: "IN",
-    },
+    knowsAbout: PERSON_KNOWS_ABOUT,
+    address: ENTITY_ADDRESS,
     ...(sameAs.length ? { sameAs } : {}),
   };
 }
